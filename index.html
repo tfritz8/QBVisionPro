@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>QB Vision Pro v12 — 3D Pass Timing &amp; Read Trainer</title>
+  <title>QB Vision Pro v13 — 3D Pass Timing &amp; Read Trainer</title>
   <style>
     /* ============================================================
        DESIGN TOKENS & RESET (Zero External Dependencies)
@@ -309,6 +309,15 @@
     }
     .prog-legend.visible { display: flex; }
 
+    /* Uniform font size for all 5 Learning Mode questions */
+    #quiz-question {
+      margin: 8px 0 4px;
+      font-size: 13.5px;
+      font-weight: 800;
+      line-height: 1.35;
+      color: var(--text);
+    }
+
     .quiz-options { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
     .quiz-opt {
       width: 100%; text-align: left; padding: 9px 12px; border-radius: 11px;
@@ -427,21 +436,21 @@
        ============================================================ -->
   <section id="start-screen">
     <div class="start-wrap">
-      <div class="start-kicker">HS Field (53.3 Yds) &bull; v12 Final &bull; Dynamic Read &amp; v9 INT Balance</div>
-      <h1 class="start-title">QB Vision Pro v12</h1>
-      <p class="start-sub">5-question Learning quiz, Competitive pre-play cards, Free Play custom reps, Draggable Drawing Mode &amp; Teach Tape ball-flight line.</p>
+      <div class="start-kicker">HS Field (53.3 Yds) &bull; v13 &bull; Live YAC &amp; Lead Aiming</div>
+      <h1 class="start-title">QB Vision Pro v13</h1>
+      <p class="start-sub">Live Run After Catch &amp; pursuit tackling, spot/lead throwing, faster bullet passes, play-specific Teach Tape with coverage overlays &amp; reordered 5-question quiz.</p>
 
       <div class="mode-cards">
         <button class="mode-card m-learn" data-launch="LEARNING" type="button">
           <span class="mc-tag" style="color:var(--green);">1. 5-Question Quiz</span>
           <h2 class="mc-title">Learning</h2>
-          <p class="mc-desc">2D scouting card paired with all 5 pre-snap questions: Box Count, Safety Shell, Coverage Family, Key Defender &amp; Target Read.</p>
+          <p class="mc-desc">2D scouting card paired with 5 pre-snap questions: Down &amp; Distance, # of Safeties, CB Alignment, Man/Zone &amp; # in the Box.</p>
         </button>
 
         <button class="mode-card m-comp" data-launch="COMPETITIVE" type="button">
           <span class="mc-tag" style="color:var(--amber);">2. 5-Play Series</span>
           <h2 class="mc-title">Competitive</h2>
-          <p class="mc-desc">Full 2D pre-play card before every snap. 50/30/20 scoring, D&amp;D checkdown caps, v9 INT balance &amp; direct Teach Tape &rarr; Next Play.</p>
+          <p class="mc-desc">Full 2D pre-play card before every snap. Live YAC tackling, 50/30/20 scoring, D&amp;D checkdown caps &amp; clean Teach Tape &rarr; Next Play.</p>
         </button>
 
         <button class="mode-card m-free" data-launch="FREEPLAY" type="button">
@@ -492,7 +501,7 @@
   <button id="btn-snap" type="button">SNAP BALL</button>
 
   <div id="bottom-bar">
-    <div id="bottom-hint">Drag or use Arrow Keys to scan sidelines &bull; Hold WR/RB to charge throw</div>
+    <div id="bottom-hint">Drag or Arrow Keys to scan sidelines &bull; Hold WR/RB or open grass to lead throw</div>
   </div>
 
   <!-- ============================================================
@@ -628,7 +637,7 @@
             <span class="badge b-green" id="quiz-step-badge">Question 1 of 5</span>
             <span class="modal-sub" id="quiz-score-tag">Score: 0/0</span>
           </div>
-          <h3 style="margin:8px 0 4px; font-size:14px; font-weight:900;" id="quiz-question">Question</h3>
+          <p id="quiz-question">Question</p>
           <div class="quiz-options" id="quiz-options"></div>
           <div class="feedback-box" id="quiz-feedback" style="display:none; border-left-color:var(--green); font-size:11.5px;"></div>
           <button class="btn-amber" id="quiz-next-btn" type="button" style="display:none; margin-top:6px;">Next Question &rarr;</button>
@@ -783,7 +792,7 @@
   </div>
 
   <!-- ============================================================
-       MODAL 5: 5-STEP 'TEACH TAPE' REPLAY (+ BALL-FLIGHT LINE)
+       MODAL 5: 5-STEP 'TEACH TAPE' REPLAY (+ OVERLAYS & FLIGHT LINE)
        ============================================================ -->
   <div class="modal-backdrop" id="modal-replay">
     <div class="modal-card" style="max-width:740px;">
@@ -799,8 +808,8 @@
 
       <div class="tt-card">
         <div class="tt-kicker" id="tt-kicker">Step 1 of 5</div>
-        <div class="tt-title" id="tt-title">Before the snap</div>
-        <p class="tt-body" id="tt-body">Look at the safety depth and leverage before the ball moves.</p>
+        <div class="tt-title" id="tt-title">Pre-Snap Picture</div>
+        <p class="tt-body" id="tt-body">Loading play-specific coaching breakdown...</p>
       </div>
 
       <div class="tt-controls">
@@ -1111,7 +1120,7 @@
          ============================================================ */
       const state = {
         appMode: 'LEARNING', // 'LEARNING' | 'COMPETITIVE' | 'FREEPLAY' | 'DRAWING'
-        mode: 'IDLE',        // 'IDLE' | 'PRE_SNAP' | 'LIVE' | 'CHARGING' | 'IN_AIR' | 'RESULT'
+        mode: 'IDLE',        // 'IDLE' | 'PRE_SNAP' | 'LIVE' | 'CHARGING' | 'IN_AIR' | 'YAC' | 'RESULT'
         down: 1, distance: 10, yardLine: 32,
         hashSpot: HASH_SPOTS[1],
         play: null, scheme: null,
@@ -1120,8 +1129,11 @@
         elapsed: 0, pocketTime: MAX_POCKET_TIME,
         camYaw: 0, panSens: 1.0,
         draggingPan: false, panStartX: 0, panStartYaw: 0,
-        chargeRec: null, chargeTime: 0,
+        chargeRec: null, chargeTarget: null, chargeTime: 0,
         showProgression: false,
+
+        // Live YAC tracking
+        yacCtx: null,
 
         // Session & Tendency Tracking
         playsRun: 0, completions: 0, totalPts: 0, efficientCount: 0, firstDowns: 0,
@@ -1131,7 +1143,7 @@
         // Competitive 5-play series
         compIndex: 0, compTotal: 5, compPts: 0,
 
-        // Learning Quiz (Restored 5 Questions)
+        // Learning Quiz (Reordered 5 Questions)
         quizStep: 0, quizCorrect: 0, quizTotal: 0, quizQuestions: [],
 
         // Drawing Mode (Hold-to-Move + Draw + Mode Pill)
@@ -1141,7 +1153,7 @@
         drawHoldTimer: null, drawMovingRec: null, drawPendingRec: null, drawStartPt: null,
         lastDesignScore: 0,
 
-        // Teach Tape Film Recording + Exact Ball Flight Line
+        // Teach Tape Film Recording + Exact Ball Flight Line + Analysis
         tapeFrames: [], tapeRecordTimer: 0,
         tapeStep: 0, tapeMeta: null, lastPlayCtx: null,
         lastBallFlight: null, lastBestRecId: null
@@ -1211,7 +1223,7 @@
       }
 
       /* ============================================================
-         6. BUILD 11-MAN DEFENSE (VISIBLE DL + FIELD/BOUNDARY + 3x1 SHIFT)
+         6. BUILD 11-MAN DEFENSE (FASTER ZONE DROP, VISIBLE DL)
          ============================================================ */
       function build11Defenders(play, scheme, ballX, receivers) {
         const defs = [];
@@ -1235,22 +1247,22 @@
           [[-3.8, 1.0, 'DE', 92], [-1.3, 1.0, 'DT', 97], [1.3, 1.0, 'DT', 95], [3.8, 1.0, 'DE', 91]].forEach(([ox, z, role, num]) => {
             add({ role, num, isDL: true, x: clampX(ballX + ox), z, startX: clampX(ballX + ox), startZ: z, type: 'rush', speed: 2.35, targetX: clampX(ballX + ox * 0.28), targetZ: -4.8 });
           });
-          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.6 + lbShift), z: 5.2, startX: clampX(ballX - 1.6 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX - 1.8 + lbShift * 1.4), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 5.5 });
-          add({ role: 'WILL', num: 52, x: clampX(ballX + 1.8 + lbShift), z: 5.2, startX: clampX(ballX + 1.8 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX + 3.2 + lbShift * 1.5), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 5.5 });
+          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.6 + lbShift), z: 5.2, startX: clampX(ballX - 1.6 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX - 1.8 + lbShift * 1.4), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 6.4 });
+          add({ role: 'WILL', num: 52, x: clampX(ballX + 1.8 + lbShift), z: 5.2, startX: clampX(ballX + 1.8 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX + 3.2 + lbShift * 1.5), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 6.4 });
           const fieldSlot = fieldDir > 0 ? (wrY || wrH) : (wrH || wrY);
           const apexX = isTrips && wrH ? (wrH.startX + (wrY ? wrY.startX : wrH.startX)) * 0.5
             : fieldSlot ? (ballX + fieldDir * 3.8 + fieldSlot.startX) * 0.5 : ballX + fieldDir * 8.5;
-          add({ role: 'NIK', num: 28, x: clampX(apexX), z: isTrips ? 4.6 : 4.8, startX: clampX(apexX), startZ: isTrips ? 4.6 : 4.8, type: scheme.name === 'Cover 0' || scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: fieldSlot ? fieldSlot.id : 'Y', zoneX: clampX(apexX + fieldDir * 1.8), zoneZ: 7.2, speed: 6.0 });
+          add({ role: 'NIK', num: 28, x: clampX(apexX), z: isTrips ? 4.6 : 4.8, startX: clampX(apexX), startZ: isTrips ? 4.6 : 4.8, type: scheme.name === 'Cover 0' || scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: fieldSlot ? fieldSlot.id : 'Y', zoneX: clampX(apexX + fieldDir * 1.8), zoneZ: 7.2, speed: 6.8 });
         } else {
           [[-3.2, 1.0, 'DE', 94], [0, 1.0, 'NT', 99], [3.2, 1.0, 'DE', 91]].forEach(([ox, z, role, num]) => {
             add({ role, num, isDL: true, x: clampX(ballX + ox), z, startX: clampX(ballX + ox), startZ: z, type: 'rush', speed: 2.35, targetX: clampX(ballX + ox * 0.35), targetZ: -4.8 });
           });
-          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.2 + lbShift), z: 5.4, startX: clampX(ballX - 1.2 + lbShift), startZ: 5.4, type: 'zone', zoneX: clampX(ballX - 1.4 + lbShift * 1.5), zoneZ: 10.2, speed: 5.5 });
+          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.2 + lbShift), z: 5.4, startX: clampX(ballX - 1.2 + lbShift), startZ: 5.4, type: 'zone', zoneX: clampX(ballX - 1.4 + lbShift * 1.5), zoneZ: 10.2, speed: 6.4 });
           add({ role: 'EDGE', num: 58, x: clampX(ballX + fieldDir * 4.2), z: 4.2, startX: clampX(ballX + fieldDir * 4.2), startZ: 4.2, type: 'rush', targetX: clampX(ballX + fieldDir * 1.5), targetZ: -4.8, speed: 3.1 });
           const leftApex = isTrips ? (ballX - 5.0) : (wrH ? (ballX - 3.6 + wrH.startX) * 0.5 : ballX - 8.2);
           const rightApex = isTrips && wrH ? (wrH.startX + (wrY ? wrY.startX : wrH.startX)) * 0.5 : (wrY ? (ballX + 3.6 + wrY.startX) * 0.5 : ballX + 8.2);
-          add({ role: 'SAM', num: 56, x: clampX(leftApex), z: 4.9, startX: clampX(leftApex), startZ: 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: isTrips ? 'RB' : 'H', zoneX: clampX(leftApex - (isTrips ? 0.4 : 1.4)), zoneZ: 7.2, speed: 5.9 });
-          add({ role: 'NIK', num: 28, x: clampX(rightApex), z: isTrips ? 4.5 : 4.9, startX: clampX(rightApex), startZ: isTrips ? 4.5 : 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: 'Y', zoneX: clampX(rightApex + 1.5), zoneZ: 7.2, speed: 6.0 });
+          add({ role: 'SAM', num: 56, x: clampX(leftApex), z: 4.9, startX: clampX(leftApex), startZ: 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: isTrips ? 'RB' : 'H', zoneX: clampX(leftApex - (isTrips ? 0.4 : 1.4)), zoneZ: 7.2, speed: 6.7 });
+          add({ role: 'NIK', num: 28, x: clampX(rightApex), z: isTrips ? 4.5 : 4.9, startX: clampX(rightApex), startZ: isTrips ? 4.5 : 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: 'Y', zoneX: clampX(rightApex + 1.5), zoneZ: 7.2, speed: 6.8 });
         }
 
         const cov = scheme.name;
@@ -1260,14 +1272,14 @@
         const rcbX = (wrZ ? wrZ.startX : HS_NUM_X) - 0.35;
 
         if (isPress) {
-          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'man', targetId: 'X', speed: 6.6, tell: 'MAN' });
-          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'man', targetId: 'Z', speed: 6.6, tell: 'MAN' });
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'man', targetId: 'X', speed: 6.7, tell: 'MAN' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'man', targetId: 'Z', speed: 6.7, tell: 'MAN' });
         } else if (cov === 'Cover 2') {
-          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'zone', zoneX: lcbX, zoneZ: 7.2, speed: 5.8, tell: 'ZONE' });
-          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'zone', zoneX: rcbX, zoneZ: 7.2, speed: 5.8, tell: 'ZONE' });
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'zone', zoneX: lcbX, zoneZ: 7.2, speed: 6.5, tell: 'ZONE' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'zone', zoneX: rcbX, zoneZ: 7.2, speed: 6.5, tell: 'ZONE' });
         } else {
-          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'deep_zone', zoneX: lcbX, zoneZ: 30.0, speed: 6.2, tell: 'ZONE' });
-          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'deep_zone', zoneX: rcbX, zoneZ: 30.0, speed: 6.2, tell: 'ZONE' });
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'deep_zone', zoneX: lcbX, zoneZ: 30.0, speed: 6.9, tell: 'ZONE' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'deep_zone', zoneX: rcbX, zoneZ: 30.0, speed: 6.9, tell: 'ZONE' });
         }
 
         const dis = scheme.disguise;
@@ -1276,24 +1288,24 @@
           const fsX = dis === '1H_TO_C2' ? clampX(ballX + sShift * 0.5) : clampX(ballX - 9.5 + sShift);
           const ssX = dis === '1H_TO_C2' ? clampX(ballX + 8.5 + sShift * 0.5) : clampX(ballX + 9.5 + sShift * 0.6);
           const ssZ = dis === '1H_TO_C2' ? 6.2 : 12.8;
-          add({ role: 'FS', num: 29, x: fsX, z: 13.0, startX: fsX, startZ: 13.0, type: 'deep_zone', zoneX: clampX(ballX - 11.2 + sShift), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
-          add({ role: 'SS', num: 33, x: ssX, z: ssZ,  startX: ssX, startZ: ssZ,  type: 'deep_zone', zoneX: clampX(ballX + 11.2 + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+          add({ role: 'FS', num: 29, x: fsX, z: 13.0, startX: fsX, startZ: 13.0, type: 'deep_zone', zoneX: clampX(ballX - 11.2 + sShift), zoneZ: 42.0, speed: 7.2, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: ssX, z: ssZ,  startX: ssX, startZ: ssZ,  type: 'deep_zone', zoneX: clampX(ballX + 11.2 + sShift * 0.4), zoneZ: 42.0, speed: 7.2, tell: 'ZONE' });
         } else if (cov === 'Cover 4') {
           const fsX = clampX(ballX - (isTrips ? 3.8 : 8.5) + sShift * 0.4);
           const ssX = clampX(ballX + (isTrips ? 10.5 : 8.5) + sShift * 0.4);
-          add({ role: 'FS', num: 29, x: fsX, z: 12.0, startX: fsX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX - (isTrips ? 1.5 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
-          add({ role: 'SS', num: 33, x: ssX, z: 12.0, startX: ssX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX + (isTrips ? 11.2 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+          add({ role: 'FS', num: 29, x: fsX, z: 12.0, startX: fsX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX - (isTrips ? 1.5 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 7.2, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: ssX, z: 12.0, startX: ssX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX + (isTrips ? 11.2 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 7.2, tell: 'ZONE' });
         } else if (cov === 'Cover 3') {
           const fsX = dis === '2H_TO_C3' ? clampX(ballX - 8.2 + sShift * 0.6) : clampX(ballX + sShift * 0.85);
           const ssZ = dis === '2H_TO_C3' ? 12.2 : 6.2;
-          add({ role: 'FS', num: 29, x: fsX, z: 13.4, startX: fsX, startZ: 13.4, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.9), zoneZ: 44.0, speed: 6.8, tell: 'ZONE' });
-          add({ role: 'SS', num: 33, x: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), z: ssZ, startX: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), startZ: ssZ, type: 'zone', zoneX: clampX(ballX + (isTrips ? 13.2 : fieldDir * 11.2)), zoneZ: 7.4, speed: 6.1, tell: 'ZONE' });
+          add({ role: 'FS', num: 29, x: fsX, z: 13.4, startX: fsX, startZ: 13.4, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.9), zoneZ: 44.0, speed: 7.3, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), z: ssZ, startX: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), startZ: ssZ, type: 'zone', zoneX: clampX(ballX + (isTrips ? 13.2 : fieldDir * 11.2)), zoneZ: 7.4, speed: 6.8, tell: 'ZONE' });
         } else if (cov === 'Cover 1') {
-          add({ role: 'FS', num: 29, x: clampX(ballX + sShift * 0.75), z: 13.2, startX: clampX(ballX + sShift * 0.75), startZ: 13.2, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.75), zoneZ: 44.0, speed: 6.8, tell: 'ZONE' });
-          add({ role: 'SS', num: 33, x: wrH ? wrH.startX : ballX - 8, z: 5.5, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.5, type: 'man', targetId: 'H', speed: 6.5, tell: 'MAN' });
+          add({ role: 'FS', num: 29, x: clampX(ballX + sShift * 0.75), z: 13.2, startX: clampX(ballX + sShift * 0.75), startZ: 13.2, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.75), zoneZ: 44.0, speed: 7.3, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: wrH ? wrH.startX : ballX - 8, z: 5.5, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.5, type: 'man', targetId: 'H', speed: 6.6, tell: 'MAN' });
         } else {
-          add({ role: 'FS', num: 29, x: wrH ? wrH.startX : ballX - 8, z: 5.4, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.4, type: 'man', targetId: 'H', speed: 6.5, tell: 'MAN' });
-          add({ role: 'SS', num: 33, x: wrY ? wrY.startX : ballX + 8, z: 5.4, startX: wrY ? wrY.startX : ballX + 8, startZ: 5.4, type: 'man', targetId: 'Y', speed: 6.5, tell: 'MAN' });
+          add({ role: 'FS', num: 29, x: wrH ? wrH.startX : ballX - 8, z: 5.4, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.4, type: 'man', targetId: 'H', speed: 6.6, tell: 'MAN' });
+          add({ role: 'SS', num: 33, x: wrY ? wrY.startX : ballX + 8, z: 5.4, startX: wrY ? wrY.startX : ballX + 8, startZ: 5.4, type: 'man', targetId: 'Y', speed: 6.6, tell: 'MAN' });
         }
         return defs.slice(0, 11);
       }
@@ -1302,14 +1314,14 @@
          7. DYNAMIC "BEST OPTION" EVALUATION (LIVE COVERAGE SEPARATION)
          ============================================================ */
       function getReceiverSeparation(rec, defs) {
-        let nearest = Infinity, closeCount = 0;
+        let nearest = Infinity, closeCount = 0, nearDef = null;
         defs.forEach(d => {
           if (d.type === 'rush') return;
           const dist = Math.hypot(d.x - rec.x, d.z - rec.z);
-          if (dist < nearest) nearest = dist;
+          if (dist < nearest) { nearest = dist; nearDef = d; }
           if (dist < 4.8) closeCount++;
         });
-        return { nearest, closeCount, isDouble: closeCount >= 2 };
+        return { nearest, closeCount, isDouble: closeCount >= 2, nearDef };
       }
 
       function computeDynamicBestReceiver(receivers, defs) {
@@ -1375,19 +1387,19 @@
               id: r.id, num: r.num, label: r.label,
               x: sx, z: sz, startX: sx, startZ: sz, vx: 0, vz: 0,
               route: r.route.map(pt => ({ x: clampX(pt[0]), z: pt[1] })),
-              wp: 0, speed: r.speed,
+              wp: 0, speed: r.speed, plantTimer: 0,
               isBest: r.best.includes(state.scheme.name),
               screenPos: null
             };
           });
         } else {
-          state.receivers.forEach(r => { r.x = r.startX; r.z = r.startZ; r.vx = 0; r.vz = 0; r.wp = 0; });
+          state.receivers.forEach(r => { r.x = r.startX; r.z = r.startZ; r.vx = 0; r.vz = 0; r.wp = 0; r.plantTimer = 0; });
         }
 
         state.defenders = build11Defenders(state.play, state.scheme, ballX, state.receivers);
-        state.ball = null; state.racYards = 0;
+        state.ball = null; state.racYards = 0; state.yacCtx = null;
         state.elapsed = 0; state.pocketTime = MAX_POCKET_TIME;
-        state.camYaw = 0; state.chargeRec = null; state.chargeTime = 0;
+        state.camYaw = 0; state.chargeRec = null; state.chargeTarget = null; state.chargeTime = 0;
         state.tapeFrames = []; state.tapeRecordTimer = 0;
         state.lastBallFlight = null; state.lastBestRecId = null;
         state.lastPlayCtx = {
@@ -1454,6 +1466,7 @@
 
       /* ============================================================
          9. 3D PERSPECTIVE CAMERA — STEADY, PULLED-BACK QB POV
+         (NO ground shadows, NO landing rings, NO shotgun dropback)
          ============================================================ */
       function project3D(wx, wy, wz) {
         const w = window.innerWidth, h = window.innerHeight;
@@ -1469,6 +1482,27 @@
         const sx = w * 0.5 + (rx / rz) * fov;
         const sy = h * 0.48 - (dy / rz) * fov;
         return { x: sx, y: sy, s: fov / rz, z: rz };
+      }
+
+      function unprojectToTurf(sx, sy) {
+        const w = window.innerWidth, h = window.innerHeight;
+        const camX = state.hashSpot.x * 0.48;
+        const camY = 5.4;
+        const camZ = -13.1;
+        const fov = Math.min(w * 0.78, h * 1.12);
+        const ndcX = (sx - w * 0.5) / fov;
+        const ndcY = (h * 0.48 - sy) / fov;
+        if (ndcY >= -0.02) return null; // Above horizon
+        const rz = -camY / ndcY;
+        if (rz < 1 || rz > 62) return null;
+        const rx = ndcX * rz;
+        const cosY = Math.cos(-state.camYaw), sinY = Math.sin(-state.camYaw);
+        const dx = rx * cosY - rz * sinY;
+        const dz = rx * sinY + rz * cosY;
+        return {
+          x: Math.max(-HS_HALF_W + 0.8, Math.min(HS_HALF_W - 0.8, camX + dx)),
+          z: Math.max(-2, Math.min(46, camZ + dz))
+        };
       }
 
       function render3DField() {
@@ -1553,15 +1587,11 @@
           const rPx = Math.max(7, Math.min(28, p.s * 0.44));
 
           if (ent.kind === 'OL') {
-            ctx.fillStyle = 'rgba(0,0,0,0.35)';
-            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.1, rPx * 0.42, 0, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = '#1d4ed8'; ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 1.6;
             ctx.beginPath(); ctx.roundRect(p.x - rPx * 0.88, p.y - rPx * 2.05, rPx * 1.76, rPx * 1.95, 6); ctx.fill(); ctx.stroke();
             ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.arc(p.x, p.y - rPx * 2.28, rPx * 0.52, 0, Math.PI * 2); ctx.fill();
           } else if (ent.kind === 'DEF') {
             const d = ent.d;
-            ctx.fillStyle = 'rgba(0,0,0,0.38)';
-            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * (d.isDL ? 1.15 : 1.0), rPx * 0.38, 0, 0, Math.PI * 2); ctx.fill();
             if (state.mode === 'LIVE' && state.elapsed < 1.1 && d.tell) {
               ctx.strokeStyle = d.tell === 'MAN' ? '#f97316' : '#38bdf8'; ctx.lineWidth = 2;
               ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.35, rPx * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
@@ -1580,16 +1610,15 @@
             const r = ent.r;
             r.screenPos = { x: p.x, y: p.y - rPx * 1.2, r: Math.max(22, rPx * 1.45) };
             const isCharging = state.chargeRec && state.chargeRec.id === r.id;
+            const hasBall = state.mode === 'YAC' && state.yacCtx && state.yacCtx.rec.id === r.id;
             const pIdx = state.showProgression && state.play ? state.play.progression.indexOf(r.id) : -1;
-            const accent = isCharging ? '#fbbf24' : pIdx >= 0 ? PROG_COLORS[pIdx] : '#22c55e';
+            const accent = (isCharging || hasBall) ? '#fbbf24' : pIdx >= 0 ? PROG_COLORS[pIdx] : '#22c55e';
 
-            ctx.fillStyle = 'rgba(0,0,0,0.38)';
-            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.05, rPx * 0.38, 0, 0, Math.PI * 2); ctx.fill();
-            if (isCharging) {
-              ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 3;
-              ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.65, rPx * 0.65, 0, 0, Math.PI * 2); ctx.stroke();
+            if (isCharging || hasBall) {
+              ctx.strokeStyle = hasBall ? '#86efac' : '#fde68a'; ctx.lineWidth = 3;
+              ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.55, rPx * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
             }
-            ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = accent; ctx.lineWidth = isCharging ? 3 : 2;
+            ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = accent; ctx.lineWidth = (isCharging || hasBall) ? 3 : 2;
             ctx.beginPath(); ctx.roundRect(p.x - rPx * 0.72, p.y - rPx * 1.95, rPx * 1.44, rPx * 1.85, 5); ctx.fill(); ctx.stroke();
             ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(p.x, p.y - rPx * 2.15, rPx * 0.48, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = '#0f172a'; ctx.font = `900 ${Math.max(9, Math.round(rPx * 0.78))}px sans-serif`;
@@ -1598,11 +1627,12 @@
           }
         });
 
+        // Football visual (clean low/medium parabolic arc, NO ground shadow/ring)
         if (state.ball) {
           const bp = project3D(state.ball.x, state.ball.y, state.ball.z);
           if (bp) {
             ctx.fillStyle = '#b45309'; ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1.5;
-            ctx.beginPath(); ctx.ellipse(bp.x, bp.y, Math.max(5, bp.s * 0.28), Math.max(3.5, bp.s * 0.18), 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.beginPath(); ctx.ellipse(bp.x, bp.y, Math.max(5, bp.s * 0.28), Math.max(3.4, bp.s * 0.17), 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
           }
         }
       }
@@ -1676,8 +1706,9 @@
         setTimeout(() => { resultPop.className = ''; }, 950);
       }
 
-      function finalizePlay({ outcome, points, readPts, ballPts, resPts, timingLabel, timingNote, yards, rac, mode, release, reason }) {
+      function finalizePlay({ outcome, points, readPts, ballPts, resPts, timingLabel, timingNote, yards, rac, mode, release, reason, targetLabel, sepYds, nearDefRole }) {
         state.mode = 'RESULT';
+        state.yacCtx = null;
         btnThrowL.style.display = 'none';
         btnThrowR.style.display = 'none';
         btnSnap.style.display = 'none';
@@ -1686,6 +1717,8 @@
 
         const isComp = outcome === 'COMPLETE' || outcome === 'FIRST DOWN' || outcome === 'TOUCHDOWN';
         const isEff = outcome === 'TOUCHDOWN' || outcome === 'FIRST DOWN' || (isComp && yards >= Math.ceil(state.distance * 0.5) && state.down < 3) || outcome === 'THROW AWAY';
+
+        const prevDown = state.down, prevDist = state.distance;
 
         state.playsRun++;
         if (isComp) state.completions++;
@@ -1773,7 +1806,13 @@
         }
 
         document.getElementById('res-feedback').innerHTML = `<strong>Coach Note:</strong> ${reason} ${timingNote ? `(${timingNote})` : ''}`;
-        state.tapeMeta = { outcome, yards, rac, release, mode, timingLabel };
+        state.tapeMeta = {
+          outcome, yards, rac, release, mode, timingLabel, timingNote,
+          targetLabel: targetLabel || '—',
+          sepYds: typeof sepYds === 'number' ? sepYds : 0,
+          nearDefRole: nearDefRole || 'DB',
+          prevDown, prevDist, reason
+        };
 
         setTimeout(() => {
           document.getElementById('modal-result').classList.add('open');
@@ -1781,13 +1820,13 @@
       }
 
       /* ============================================================
-         12. SIMULATION LOOP & v9-BALANCED CONTINUOUS INT/PBU CHECK
+         12. SIMULATION LOOP (LIVE YAC, PURSUIT, PLANT SPEED, FAST BALL)
          ============================================================ */
       let lastTs = performance.now();
       function gameLoop(ts) {
         const dt = Math.min(0.05, (ts - lastTs) / 1000);
         lastTs = ts;
-        if (state.mode === 'LIVE' || state.mode === 'IN_AIR') {
+        if (state.mode === 'LIVE' || state.mode === 'IN_AIR' || state.mode === 'YAC') {
           updatePlaySim(dt);
         }
         render3DField();
@@ -1824,22 +1863,89 @@
           });
         }
 
+        // --- LIVE YAC PHASE (Receiver runs upfield, defenders pursue & tackle) ---
+        if (state.mode === 'YAC' && state.yacCtx) {
+          const yc = state.yacCtx;
+          const r = yc.rec;
+          yc.timer += dt;
+
+          // Receiver picks open grass slightly away from nearest defender while driving upfield
+          const nearInfo = getReceiverSeparation(r, state.defenders);
+          const awayX = nearInfo.nearDef ? Math.sign(r.x - nearInfo.nearDef.x || 1) * 2.2 : 0;
+          const runDirX = Math.max(-HS_HALF_W + 0.5, Math.min(HS_HALF_W - 0.5, r.x + awayX));
+          const vx = (runDirX - r.x) * 0.65;
+          const vz = Math.max(5.5, r.speed * 0.96);
+          const mag = Math.hypot(vx, vz) || 1;
+          r.x += (vx / mag) * (r.speed * 0.96) * dt;
+          r.z += (vz / mag) * (r.speed * 0.96) * dt;
+
+          // Nearby defenders pursue on realistic angles
+          let tackledBy = null;
+          state.defenders.forEach(d => {
+            if (d.type === 'rush' && Math.hypot(d.x - r.x, d.z - r.z) > 10) return;
+            const dx = r.x - d.x, dz = (r.z + 1.0) - d.z;
+            const dist = Math.hypot(dx, dz);
+            const pursueSp = d.type === 'rush' ? 5.2 : 6.5;
+            if (dist > 0.15) {
+              const step = Math.min(dist, pursueSp * dt);
+              d.x += (dx / dist) * step; d.z += (dz / dist) * step;
+            }
+            if (Math.hypot(d.x - r.x, d.z - r.z) <= 1.25) tackledBy = d;
+          });
+
+          const totalYds = Math.max(0, Math.round(r.z));
+          const rac = Math.max(0, Math.round(r.z - yc.catchZ));
+          const isTD = (state.yardLine + r.z) >= 100;
+          const isOOB = Math.abs(r.x) >= HS_HALF_W - 0.55;
+
+          if (isTD || tackledBy || isOOB || yc.timer >= 3.2) {
+            const outcome = isTD ? 'TOUCHDOWN' : (totalYds >= state.distance ? 'FIRST DOWN' : 'COMPLETE');
+            if (state.lastBallFlight) state.lastBallFlight.outcome = isTD ? 'TD' : 'COMP';
+            const sc = compute503020Score({
+              rec: r, throwMode: yc.mode, sep: yc.catchSep, releaseTime: yc.release,
+              totalYds, rac, outcome, bestRecId: state.lastBestRecId
+            });
+            const endTxt = isTD ? 'crossed the goal line for a TD' : isOOB ? 'stepped out of bounds' : `tackled by ${tackledBy ? tackledBy.role : 'pursuit'}`;
+            finalizePlay({
+              outcome, points: sc.total, readPts: sc.readPts, ballPts: sc.ballPts, resPts: sc.resPts,
+              timingLabel: sc.timing.label, timingNote: sc.timing.note,
+              yards: totalYds, rac, mode: yc.mode, release: yc.release,
+              targetLabel: r.label, sepYds: yc.catchSep, nearDefRole: tackledBy ? tackledBy.role : yc.catchDefRole,
+              reason: `${outcome}: ${yc.mode} to ${r.label} (${yc.catchSep.toFixed(1)} yds sep at catch, +${rac} YAC, ${endTxt}).${sc.checkdownCapLabel}`
+            });
+          }
+          return;
+        }
+
+        // Route running with crisp deceleration/plant speed at sharp breaks
         state.receivers.forEach(r => {
           if (r.wp >= r.route.length) { r.vx = 0; r.vz = 0; return; }
+          if (r.plantTimer > 0) { r.plantTimer = Math.max(0, r.plantTimer - dt); }
           const tgt = r.route[r.wp], dx = tgt.x - r.x, dz = tgt.z - r.z, dist = Math.hypot(dx, dz);
-          if (dist < 0.35) r.wp++;
-          else {
-            const step = Math.min(dist, r.speed * dt);
-            r.vx = (dx / dist) * r.speed; r.vz = (dz / dist) * r.speed;
+          const curSp = r.plantTimer > 0 ? r.speed * 0.62 : r.speed;
+          if (dist < 0.35) {
+            const prevIdx = r.wp;
+            r.wp++;
+            if (r.wp < r.route.length && prevIdx < r.route.length) {
+              const next = r.route[r.wp];
+              const v1x = dx, v1z = dz, v2x = next.x - tgt.x, v2z = next.z - tgt.z;
+              const l1 = Math.hypot(v1x, v1z) || 1, l2 = Math.hypot(v2x, v2z) || 1;
+              const dot = (v1x * v2x + v1z * v2z) / (l1 * l2);
+              if (dot < 0.45) r.plantTimer = 0.16; // Sharp curl/out/dig plant
+            }
+          } else {
+            const step = Math.min(dist, curSp * dt);
+            r.vx = (dx / dist) * curSp; r.vz = (dz / dist) * curSp;
             r.x += (dx / dist) * step; r.z += (dz / dist) * step;
           }
         });
 
+        // Defender movement: faster initial zone drop, slightly calmer post-throw drive on the ball
         const rbRec = state.receivers.find(r => r.id === 'RB');
         state.defenders.forEach(d => {
           let tx = d.x, tz = d.z, sp = d.speed;
-          if (state.mode === 'IN_AIR' && state.ball && d.type !== 'rush' && Math.hypot(state.ball.ex - d.x, state.ball.ez - d.z) < 12.5) {
-            tx = state.ball.ex; tz = state.ball.ez; sp = 7.1;
+          if (state.mode === 'IN_AIR' && state.ball && d.type !== 'rush' && Math.hypot(state.ball.ex - d.x, state.ball.ez - d.z) < 11.5) {
+            tx = state.ball.ex; tz = state.ball.ez; sp = 5.95; // Calmer break so anticipation throws beat it
           } else if (d.type === 'rush') {
             tx = d.targetX; tz = d.targetZ;
           } else if (d.type === 'deep_zone') {
@@ -1849,20 +1955,20 @@
             });
             if (d.willBite && state.elapsed > 0.65 && state.elapsed < 1.35) {
               const decoy = state.receivers.find(r => r.z >= 4.5 && r.z <= 11.5 && Math.abs(r.x - d.x) < 11);
-              if (decoy) { tx = decoy.x; tz = Math.min(d.z, decoy.z + 2.5); sp = 5.4; }
+              if (decoy) { tx = decoy.x; tz = Math.min(d.z, decoy.z + 2.5); sp = 5.8; }
               else { tx = d.zoneX; tz = deepest ? Math.max(d.z + 1.5, deepest.z + 2.2) : d.zoneZ; }
             } else if (deepest) {
               tx = deepest.x; tz = Math.max(d.z + 1.8, deepest.z + 2.4);
             } else {
-              tx = d.zoneX; tz = Math.min(d.zoneZ, 34.0); sp = Math.min(sp, 5.4);
+              tx = d.zoneX; tz = Math.min(d.zoneZ, 34.0); sp = Math.min(sp, 6.2);
             }
           } else if (d.type === 'zone') {
             tx = d.zoneX; tz = d.zoneZ;
             if (d.willBite && state.elapsed > 0.5 && state.elapsed < 1.4) {
               const decoy = state.receivers.find(r => r.z >= 2.0 && r.z <= 7.5 && Math.abs(r.x - d.x) < 9.5);
-              if (decoy) { tx = decoy.x; tz = decoy.z + 0.8; sp = 5.8; }
+              if (decoy) { tx = decoy.x; tz = decoy.z + 0.8; sp = 6.2; }
             } else if (rbRec && Math.hypot(rbRec.x - d.x, rbRec.z - d.z) < 10.5 && rbRec.z > -1.5 && d.role !== 'MIKE') {
-              tx = rbRec.x; tz = rbRec.z + 1.0; sp = 6.5;
+              tx = rbRec.x; tz = rbRec.z + 1.0; sp = 6.6;
             }
           } else if (d.type === 'man') {
             const rec = state.receivers.find(r => r.id === d.targetId);
@@ -1884,7 +1990,7 @@
           b.z = b.sz + (b.ez - b.sz) * u;
           b.y = b.sy * (1 - u) + 1.8 * u + Math.sin(u * Math.PI) * b.arc;
 
-          if (u > 0.14 && u < 0.96 && b.y <= 2.45) {
+          if (u > 0.14 && u < 0.96 && b.y <= 2.35) {
             for (const d of state.defenders) {
               if (d.type === 'rush') continue;
               const dd = Math.hypot(d.x - b.x, d.z - b.z);
@@ -1897,6 +2003,7 @@
                   points: isInt ? -25 : 0, readPts: 0, ballPts: 0, resPts: 0,
                   timingLabel: 'LATE', timingNote: 'Thrown through defender lane',
                   yards: 0, rac: 0, mode: b.mode, release: b.release,
+                  targetLabel: b.rec.label, sepYds: dd, nearDefRole: d.role,
                   reason: isInt
                     ? `Picked off by ${d.role} jumping the ${b.mode} pass (-25 pts). Use LOB over underneath defenders!`
                     : `Pass deflected by ${d.role} in the throwing lane.`
@@ -1909,12 +2016,8 @@
           if (u >= 1) {
             const target = b.rec;
             const sepInfo = getReceiverSeparation(target, state.defenders);
-            let nearest = sepInfo.nearest, nearDef = null;
-            state.defenders.forEach(d => {
-              if (d.type === 'rush') return;
-              const dd = Math.hypot(d.x - target.x, d.z - target.z);
-              if (dd <= nearest + 0.01) { nearDef = d; }
-            });
+            const nearest = sepInfo.nearest;
+            const nearDef = sepInfo.nearDef;
             const win = (state.play.timing && state.play.timing[target.id]) || [1.4, 2.2];
             const isVeryLate = b.release > win[1] + 0.45;
             const catchDist = Math.hypot(b.ex - target.x, b.ez - target.z);
@@ -1922,13 +2025,14 @@
             state.lastBallFlight = { sx: b.sx, sz: b.sz, ex: b.ex, ez: b.ez, outcome: 'LANDED' };
             state.ball = null;
 
-            // v9-calibrated INT / PBU rules: very late or double-covered throws get picked!
+            // v9-calibrated INT / PBU rules: very late or double-covered throws get picked
             if (sepInfo.isDouble && nearest < 2.2) {
               state.lastBallFlight.outcome = 'INT';
               finalizePlay({
                 outcome: 'INTERCEPTION', points: -25, readPts: 0, ballPts: 0, resPts: 0,
                 timingLabel: 'LATE', timingNote: 'Forced into double coverage',
                 yards: 0, rac: 0, mode: b.mode, release: b.release,
+                targetLabel: target.label, sepYds: nearest, nearDefRole: nearDef ? nearDef.role : 'DB',
                 reason: `Forced into double coverage around ${target.label} — intercepted by ${nearDef ? nearDef.role : 'DB'} (-25 pts)!`
               });
               return;
@@ -1941,63 +2045,61 @@
                 points: isInt ? -25 : 0, readPts: 0, ballPts: 0, resPts: 0,
                 timingLabel: 'LATE', timingNote: isVeryLate ? 'Very late throw' : 'Contested window',
                 yards: 0, rac: 0, mode: b.mode, release: b.release,
+                targetLabel: target.label, sepYds: nearest, nearDefRole: nearDef ? nearDef.role : 'DB',
                 reason: isInt
                   ? `Late/contested throw picked off by ${nearDef ? nearDef.role : 'DB'} (-25 pts).`
                   : `Broken up by ${nearDef ? nearDef.role : 'DB'} at the catch point.`
               });
               return;
             }
-            if (catchDist > 3.2) {
+            if (catchDist > 3.9) {
               state.lastBallFlight.outcome = 'INC';
               finalizePlay({
                 outcome: 'INCOMPLETE', points: 0, readPts: 0, ballPts: 0, resPts: 0,
                 timingLabel: 'LATE', timingNote: 'Missed target', yards: 0, rac: 0, mode: b.mode, release: b.release,
+                targetLabel: target.label, sepYds: nearest, nearDefRole: nearDef ? nearDef.role : 'DB',
                 reason: `Pass sailed past ${target.label}.`
               });
               return;
             }
 
-            // STRICT GOAL-LINE TOUCHDOWN MATH (no fake 5/8-yard TDs!)
-            const rac = Math.max(0, Math.min(14, Math.round((nearest - 1.2) * 1.25)));
-            const totalYds = Math.max(0, Math.round(target.z) + rac);
-            const td = (state.yardLine + totalYds) >= 100;
-            const outcome = td ? 'TOUCHDOWN' : (totalYds >= state.distance ? 'FIRST DOWN' : 'COMPLETE');
-            state.lastBallFlight.outcome = td ? 'TD' : 'COMP';
-
-            const sc = compute503020Score({
-              rec: target, throwMode: b.mode, sep: nearest, releaseTime: b.release,
-              totalYds, rac, outcome, bestRecId: state.lastBestRecId
-            });
-            finalizePlay({
-              outcome, points: sc.total, readPts: sc.readPts, ballPts: sc.ballPts, resPts: sc.resPts,
-              timingLabel: sc.timing.label, timingNote: sc.timing.note,
-              yards: totalYds, rac, mode: b.mode, release: b.release,
-              reason: `${outcome}: ${b.mode} to ${target.label} (${nearest.toFixed(1)} yds sep, +${rac} YAC).${sc.checkdownCapLabel}`
-            });
+            // Transition into live Run After Catch (YAC) phase!
+            state.mode = 'YAC';
+            state.yacCtx = {
+              rec: target, catchZ: target.z, catchSep: nearest,
+              catchDefRole: nearDef ? nearDef.role : 'DB',
+              mode: b.mode, release: b.release, timer: 0
+            };
           }
         }
       }
 
       /* ============================================================
-         13. INPUT CONTROLS (PAN, ARROW KEYS, HOLD-TO-CHARGE, THROW AWAY)
+         13. INPUT CONTROLS (PAN, SPOT/LEAD THROWING, HOLD-TO-CHARGE)
          ============================================================ */
-      function releaseThrow(rec, chargeSec) {
+      function releaseThrow(rec, chargeSec, explicitSpot) {
         const mode = chargeSec < 0.28 ? 'LOB' : chargeSec < 0.58 ? 'TOUCH' : 'BULLET';
-        const speed = mode === 'LOB' ? 17.5 : mode === 'TOUCH' ? 23.0 : 30.5;
-        const arc = mode === 'LOB' ? 6.4 : mode === 'TOUCH' ? 3.5 : 1.3;
-        const dist = Math.hypot(rec.x - state.hashSpot.x, rec.z + 4.8);
-        const dur = Math.max(0.28, dist / speed);
-        const leadX = rec.x + rec.vx * dur * 0.65;
-        const leadZ = rec.z + rec.vz * dur * 0.65;
+        // Faster ball velocity across the board, biggest jump on BULLET passes
+        const speed = mode === 'LOB' ? 22.5 : mode === 'TOUCH' ? 30.0 : 41.5;
+        // Smoother, lower-to-medium realistic parabolic football arcs (no basketball pop)
+        const arc = mode === 'LOB' ? 3.8 : mode === 'TOUCH' ? 2.1 : 0.75;
 
-        // Lock in the dynamic "Best Option" against live coverage at throw time
+        const baseX = explicitSpot ? explicitSpot.x : rec.x;
+        const baseZ = explicitSpot ? explicitSpot.z : rec.z;
+        const dist = Math.hypot(baseX - state.hashSpot.x, baseZ + 4.8);
+        const dur = Math.max(0.18, dist / speed);
+
+        // Automatically lead moving receivers along their route velocity vector
+        const leadX = explicitSpot ? baseX : Math.max(-HS_HALF_W + 0.9, Math.min(HS_HALF_W - 0.9, rec.x + rec.vx * dur * 0.95));
+        const leadZ = explicitSpot ? baseZ : Math.min(48, rec.z + rec.vz * dur * 0.95);
+
         const bestRec = computeDynamicBestReceiver(state.receivers, state.defenders);
         state.lastBestRecId = bestRec ? bestRec.id : rec.id;
 
         state.ball = {
-          sx: state.hashSpot.x, sy: 2.1, sz: -4.8,
+          sx: state.hashSpot.x, sy: 2.0, sz: -4.8,
           ex: leadX, ez: leadZ,
-          x: state.hashSpot.x, y: 2.1, z: -4.8,
+          x: state.hashSpot.x, y: 2.0, z: -4.8,
           t: 0, dur, arc, mode, rec, release: state.elapsed
         };
         state.lastBallFlight = { sx: state.hashSpot.x, sz: -4.8, ex: leadX, ez: leadZ, outcome: 'AIR' };
@@ -2017,10 +2119,10 @@
           state.receivers.forEach(r => {
             if (!r.screenPos) return;
             const d = Math.hypot(px - r.screenPos.x, py - r.screenPos.y);
-            if (d < r.screenPos.r + 14 && d < best) { best = d; hit = r; }
+            if (d < r.screenPos.r + 16 && d < best) { best = d; hit = r; }
           });
           if (hit) {
-            state.chargeRec = hit; state.chargeTime = 0; state.mode = 'CHARGING';
+            state.chargeRec = hit; state.chargeTarget = null; state.chargeTime = 0; state.mode = 'CHARGING';
             chargeBanner.style.display = 'block';
             chargeBanner.textContent = `CHARGING ${hit.label}: LOB`;
             state._chargeInt = setInterval(() => {
@@ -2029,6 +2131,27 @@
               chargeBanner.textContent = `CHARGING ${hit.label}: ${lbl}`;
             }, 40);
             return;
+          }
+
+          // Throw-to-a-spot: clicking open grass ahead of a route throws to that spot for nearest WR
+          const turfPt = unprojectToTurf(px, py);
+          if (turfPt && turfPt.z > 0.5) {
+            let nearRec = null, nearD = Infinity;
+            state.receivers.forEach(r => {
+              const d = Math.hypot(r.x - turfPt.x, r.z - turfPt.z);
+              if (d < 8.5 && d < nearD) { nearD = d; nearRec = r; }
+            });
+            if (nearRec) {
+              state.chargeRec = nearRec; state.chargeTarget = turfPt; state.chargeTime = 0; state.mode = 'CHARGING';
+              chargeBanner.style.display = 'block';
+              chargeBanner.textContent = `LEAD ${nearRec.label}: LOB`;
+              state._chargeInt = setInterval(() => {
+                state.chargeTime += 0.04;
+                const lbl = state.chargeTime < 0.28 ? 'LOB (Over LB)' : state.chargeTime < 0.58 ? 'TOUCH (Window)' : 'BULLET (Laser)';
+                chargeBanner.textContent = `LEAD ${nearRec.label}: ${lbl}`;
+              }, 40);
+              return;
+            }
           }
         }
         state.draggingPan = true; state.panStartX = px; state.panStartYaw = state.camYaw;
@@ -2043,9 +2166,9 @@
         state.draggingPan = false;
         if (state.mode === 'CHARGING' && state.chargeRec) {
           clearInterval(state._chargeInt);
-          const rec = state.chargeRec, ct = state.chargeTime;
-          state.chargeRec = null;
-          releaseThrow(rec, ct);
+          const rec = state.chargeRec, ct = state.chargeTime, spot = state.chargeTarget;
+          state.chargeRec = null; state.chargeTarget = null;
+          releaseThrow(rec, ct, spot);
         }
       });
       window.addEventListener('keydown', e => {
@@ -2057,7 +2180,7 @@
       function doThrowAway() {
         if (state.mode !== 'LIVE' && state.mode !== 'CHARGING') return;
         clearInterval(state._chargeInt);
-        state.chargeRec = null;
+        state.chargeRec = null; state.chargeTarget = null;
         finalizePlay({
           outcome: 'THROW AWAY', points: 38, readPts: 24, ballPts: 14, resPts: 0,
           timingLabel: 'ON TIME', timingNote: 'Protected the football',
@@ -2073,11 +2196,11 @@
         btnSnap.style.display = 'none';
         btnThrowL.style.display = 'flex';
         btnThrowR.style.display = 'flex';
-        document.getElementById('bottom-hint').textContent = 'Hold any WR/RB to freeze & charge throw • Side bars = Throw Away';
+        document.getElementById('bottom-hint').textContent = 'Hold WR/RB or open grass ahead to lead throw • Side bars = Throw Away';
       });
 
       /* ============================================================
-         14. 2D COMBINED SCOUTING CARD + RESTORED 5-QUESTION QUIZ
+         14. 2D COMBINED SCOUTING CARD + REORDERED 5-QUESTION QUIZ
          ============================================================ */
       function renderCombinedCard() {
         const w = psCanvas.width, h = psCanvas.height;
@@ -2131,45 +2254,56 @@
         document.getElementById('ps-tip-box').innerHTML = `<strong>Read Key:</strong> ${state.play.tip}`;
       }
 
-      // Restored Original 5-Question Learning Flow
+      // Reordered 5-Question Learning Quiz (Exact Order, Uniform Normal Font)
       function buildLearningQuiz() {
-        const boxCount = state.scheme.front === '4-2' ? '6-man box (4 DL + 2 LB)' : '5-man box (3 DL + 2 LB)';
+        const ord = d => d === 1 ? '1st' : d === 2 ? '2nd' : d === 3 ? '3rd' : '4th';
+        const ddTxt = `${ord(state.down)} & ${state.distance}`;
         const isTwoHigh = state.scheme.name === 'Cover 2' || state.scheme.name === 'Cover 4';
-        const shellLabel = isTwoHigh ? '2-High Safety Shell' : state.scheme.name === 'Cover 0' ? '0-High / Zero Shell' : '1-High Middle-Closed Shell';
-        const covFam = (state.scheme.name === 'Cover 0' || state.scheme.name === 'Cover 1') ? 'Man Coverage (Cover 0/1)' : 'Zone Coverage (Cover 2/3/4)';
-        const keyDef = state.defenders.find(d => d.role === 'NIK') ? 'Nickel / Apex Defender' : 'Field Safety / Overhang';
-        const bestRec = state.receivers.find(r => r.isBest) || state.receivers[0];
+        const safetyAns = isTwoHigh
+          ? '2 safeties (Middle of field open / MOFO)'
+          : state.scheme.name === 'Cover 0'
+          ? '0 deep safeties (Zero / Blitz shell)'
+          : '1 deep safety (Middle of field closed / MOFC)';
+        const isPress = state.scheme.name === 'Cover 0' || state.scheme.name === 'Cover 1';
+        const cbAns = isPress
+          ? 'Press/tight (~2 yds), inside leverage'
+          : state.scheme.name === 'Cover 2'
+          ? 'Medium (~6–7 yds), outside leverage'
+          : 'Off/deep (~7–8 yds), outside leverage';
+        const isMan = state.scheme.name === 'Cover 0' || state.scheme.name === 'Cover 1';
+        const manZoneAns = isMan ? 'Man coverage' : 'Zone coverage';
+        const boxCount = state.scheme.front === '4-2' ? '6 in the box (4 DL + 2 LB)' : '5 in the box (3 DL + 2 LB)';
 
         return [
           {
-            q: '1. What is the pre-snap Box Count?',
-            opts: [boxCount, '8-man stacked box', '4-man prevent box'],
+            q: '1. What is the down and distance?',
+            opts: [ddTxt, `${ord(state.down)} & ${state.distance + 4}`, `${ord(Math.min(4, state.down + 1))} & 10`],
             ans: 0,
-            exp: `The defense shows a ${boxCount} respecting your spread formation.`
+            exp: `It is ${ddTxt}. Knowing the sticks guides your checkdown threshold.`
           },
           {
-            q: '2. What is the Safety Shell pre-snap?',
-            opts: [shellLabel, isTwoHigh ? '0-High / Zero Shell' : '2-High Safety Shell', '3-Deep Prevent'],
+            q: '2. How many safeties are deep (middle of field open / closed)?',
+            opts: [safetyAns, isTwoHigh ? '1 deep safety (Middle of field closed / MOFC)' : '2 safeties (Middle of field open / MOFO)', '3 deep safeties (Prevent)'],
             ans: 0,
-            exp: `Safety alignment shows a ${shellLabel} pre-snap.`
+            exp: `Pre-snap alignment shows ${safetyAns}.`
           },
           {
-            q: '3. Which Coverage Family does this look suggest?',
-            opts: [covFam, covFam.startsWith('Man') ? 'Zone Coverage (Cover 2/3/4)' : 'Man Coverage (Cover 0/1)', 'Goal-Line Engage Eight'],
+            q: '3. What is the corner depth and alignment (inside / outside)?',
+            opts: [cbAns, isPress ? 'Off/deep (~7–8 yds), outside leverage' : 'Press/tight (~2 yds), inside leverage', 'Zero corners aligned outside'],
             ans: 0,
-            exp: `Based on CB cushion and leverage, this points toward ${state.scheme.name}.`
+            exp: `Against ${state.scheme.name}, corners align ${cbAns.toLowerCase()}.`
           },
           {
-            q: '4. Who is your Key / Conflict Defender to read after the snap?',
-            opts: [keyDef, 'Nose Tackle (NT)', 'Backside Defensive End'],
+            q: '4. Is the defense playing man or zone?',
+            opts: [manZoneAns, isMan ? 'Zone coverage' : 'Man coverage', 'Goal-line prevent'],
             ans: 0,
-            exp: `Key the ${keyDef}—his drop or widen tells you which receiver is open.`
+            exp: `CB leverage and safety shell point to ${state.scheme.name} (${manZoneAns.toLowerCase()}).`
           },
           {
-            q: `5. Against ${state.scheme.name} on ${state.play.name}, who is the Ideal Target?`,
-            opts: [bestRec.label, 'RB Checkdown immediately', 'Throw away pre-snap'],
+            q: '5. How many defenders are in the box?',
+            opts: [boxCount, state.scheme.front === '4-2' ? '5 in the box (3 DL + 2 LB)' : '6 in the box (4 DL + 2 LB)', '8 in the box (stacked)'],
             ans: 0,
-            exp: `${bestRec.label} attacks the primary leverage window on ${state.play.name} vs ${state.scheme.name}.`
+            exp: `The ${state.scheme.front} front places ${boxCount}.`
           }
         ];
       }
@@ -2363,19 +2497,63 @@
       document.getElementById('btn-draw-home').addEventListener('click', returnToStart);
 
       /* ============================================================
-         16. 5-STEP TEACH TAPE REPLAY (+ DASHED BALL-FLIGHT LINE)
+         16. 5-STEP TEACH TAPE REPLAY (+ PLAY-SPECIFIC COACHING + OVERLAYS)
          ============================================================ */
-      const TT_STEPS = [
-        { kicker: 'Step 1 of 5', title: 'Before the snap', body: 'Check the high-school field/boundary overhang alignment, down linemen, and safety depth.' },
-        { kicker: 'Step 2 of 5', title: 'At the snap', body: 'Watch the corners for man hip-turn vs. zone pedal tells, and confirm any late safety disguise.' },
-        { kicker: 'Step 3 of 5', title: 'The throw', body: 'Look at the dashed ball-flight line from release point to see the exact lane you threw into.' },
-        { kicker: 'Step 4 of 5', title: 'Result', body: 'See defender pursuit, ball landing point, and final yards/YAC.' },
-        { kicker: 'Step 5 of 5 — Best Option', title: 'Best Option ("Who & When")', body: 'The pulsing green ring highlights the most open receiver based on LIVE coverage separation.' }
-      ];
+      function buildTeachTapeStepInfo(step) {
+        const m = state.tapeMeta || { outcome: '—', yards: 0, rac: 0, release: 0, mode: '—', timingLabel: '—', targetLabel: '—', sepYds: 0, nearDefRole: 'DB', prevDown: 1, prevDist: 10 };
+        const cov = state.scheme ? state.scheme.name : 'Zone';
+        const front = state.scheme ? state.scheme.front : '4-2';
+        const isMan = cov === 'Cover 0' || cov === 'Cover 1';
+        const bestRec = state.receivers.find(r => r.id === state.lastBestRecId) || state.receivers[0];
+        const bestLbl = bestRec ? bestRec.label : 'WR';
+
+        if (step === 0) {
+          return {
+            kicker: 'Step 1 of 5 — Pre-Snap Read',
+            title: `${front} Light Box vs ${state.play.formation} ${state.play.name}`,
+            body: `Defense showed ${front} ${cov} (${isMan ? 'Man-to-Man' : 'Zone'}) on ${m.prevDown}${m.prevDown===1?'st':m.prevDown===2?'nd':m.prevDown===3?'rd':'th'} & ${m.prevDist}. Notice the shaded ${isMan ? 'dotted man assignments' : 'zone ovals'} against your route stems.`
+          };
+        }
+        if (step === 1) {
+          return {
+            kicker: 'Step 2 of 5 — Release & Post-Snap Tell',
+            title: isMan ? 'Man Coverage Leverage' : 'Zone Drop & Rotation',
+            body: isMan
+              ? `Defenders locked onto receivers (dotted lines) and ran with their hips. Look for crossers, slants, and rub leverage.`
+              : `Defenders expanded into their ${cov} zone ovals immediately after the snap. Read the conflict defender and attack the open grass.`
+          };
+        }
+        if (step === 2) {
+          return {
+            kicker: 'Step 3 of 5 — The Throw & Flight Lane',
+            title: `${m.mode} to ${m.targetLabel} (${m.timingLabel})`,
+            body: `Released at ${m.release.toFixed(2)}s (${m.timingNote || m.timingLabel}). Dashed flight line shows the exact throw path toward ${m.targetLabel} with ${m.sepYds.toFixed(1)} yds of separation vs ${m.nearDefRole}.`
+          };
+        }
+        if (step === 3) {
+          return {
+            kicker: 'Step 4 of 5 — Catch, YAC & Result',
+            title: `${m.outcome}: ${m.yards >= 0 ? '+' : ''}${m.yards} yds (+${m.rac} YAC)`,
+            body: m.outcome === 'INTERCEPTION'
+              ? `Intercepted by ${m.nearDefRole} (${m.sepYds.toFixed(1)} yds sep). Late or forced throws into traffic turn into turnovers.`
+              : m.outcome === 'TOUCHDOWN'
+              ? `Receiver ${m.targetLabel} beat pursuit all the way across the goal line for a touchdown!`
+              : `Play ended at ${m.yards >= 0 ? '+' : ''}${m.yards} yds (+${m.rac} YAC after the catch). Live pursuit by ${m.nearDefRole} closed the lane.`
+          };
+        }
+        const win = (state.play.timing && state.play.timing[bestLbl]) || [1.4, 2.2];
+        return {
+          kicker: 'Step 5 of 5 — Best Option',
+          title: `Best Option: ${bestLbl} (${win[0].toFixed(1)}–${win[1].toFixed(1)}s window)`,
+          body: m.targetLabel === bestLbl
+            ? `Spot-on decision! ${bestLbl} gave you the cleanest live coverage window against ${cov}.`
+            : `Based on live separation against ${cov}, ${bestLbl} (green ring) was the highest-percentage target over ${m.targetLabel}.`
+        };
+      }
 
       function renderTeachTape() {
         const s = state.tapeStep;
-        const info = TT_STEPS[s];
+        const info = buildTeachTapeStepInfo(s);
         document.getElementById('tt-kicker').textContent = info.kicker;
         document.getElementById('tt-title').textContent = info.title;
         document.getElementById('tt-body').textContent = info.body;
@@ -2392,13 +2570,55 @@
           rctx.beginPath(); rctx.moveTo(0, mz(z)); rctx.lineTo(rw, mz(z)); rctx.stroke();
         }
 
-        // Dashed Ball-Flight Trajectory Line (visible on steps 2, 3, 4)
+        // Subtle Coverage Overlays (Zone ovals OR Dotted Man-to-Man lines)
+        const isMan = state.scheme && (state.scheme.name === 'Cover 0' || state.scheme.name === 'Cover 1');
+        if (state.defenders && state.defenders.length) {
+          rctx.save();
+          state.defenders.forEach(d => {
+            if (d.type === 'rush') return;
+            if (!isMan && (d.type === 'zone' || d.type === 'deep_zone')) {
+              const zx = mx(d.zoneX !== undefined ? d.zoneX : d.x);
+              const zz = mz(d.type === 'deep_zone' ? Math.min(28, d.zoneZ) : d.zoneZ);
+              rctx.fillStyle = 'rgba(239,68,68,0.12)';
+              rctx.strokeStyle = 'rgba(248,113,113,0.28)';
+              rctx.lineWidth = 1.2;
+              rctx.beginPath();
+              rctx.ellipse(zx, zz, d.type === 'deep_zone' ? 68 : 44, d.type === 'deep_zone' ? 40 : 28, 0, 0, Math.PI * 2);
+              rctx.fill(); rctx.stroke();
+            } else if (d.type === 'man' && d.targetId) {
+              const rec = state.receivers.find(r => r.id === d.targetId);
+              if (rec) {
+                rctx.strokeStyle = 'rgba(251,146,60,0.52)';
+                rctx.lineWidth = 1.5;
+                rctx.setLineDash([4, 4]);
+                rctx.beginPath(); rctx.moveTo(mx(d.x), mz(d.z)); rctx.lineTo(mx(rec.x), mz(rec.z)); rctx.stroke();
+                rctx.setLineDash([]);
+              }
+            }
+          });
+          rctx.restore();
+        }
+
+        // Subtle Offensive Route Stems
+        if (state.receivers && state.receivers.length) {
+          rctx.save();
+          state.receivers.forEach(r => {
+            rctx.strokeStyle = 'rgba(250,204,21,0.38)';
+            rctx.lineWidth = 2;
+            rctx.beginPath(); rctx.moveTo(mx(r.startX), mz(r.startZ));
+            r.route.forEach(pt => rctx.lineTo(mx(pt.x), mz(pt.z)));
+            rctx.stroke();
+          });
+          rctx.restore();
+        }
+
+        // Dashed Ball-Flight Trajectory Line (kept clear on top of overlays)
         if (s >= 2 && state.lastBallFlight) {
           const bf = state.lastBallFlight;
           const color = bf.outcome === 'INT' ? '#ef4444' : bf.outcome === 'PBU' ? '#f59e0b' : '#22d3ee';
           rctx.save();
           rctx.strokeStyle = color;
-          rctx.lineWidth = 3;
+          rctx.lineWidth = 3.2;
           rctx.setLineDash([7, 6]);
           rctx.beginPath();
           rctx.moveTo(mx(bf.sx), mz(bf.sz));
@@ -2406,7 +2626,7 @@
           rctx.stroke();
           rctx.setLineDash([]);
           rctx.fillStyle = color;
-          rctx.beginPath(); rctx.arc(mx(bf.ex), mz(bf.ez), 6, 0, Math.PI * 2); rctx.fill();
+          rctx.beginPath(); rctx.arc(mx(bf.ex), mz(bf.ez), 6.5, 0, Math.PI * 2); rctx.fill();
           rctx.restore();
         }
 
