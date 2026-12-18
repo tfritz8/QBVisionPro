@@ -1,0 +1,2602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>QB Vision Pro v12 — 3D Pass Timing &amp; Read Trainer</title>
+  <style>
+    /* ============================================================
+       DESIGN TOKENS & RESET (Zero External Dependencies)
+       ============================================================ */
+    :root {
+      --bg-dark: #050811;
+      --panel-solid: #0b1220;
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --green-dark: #15803d;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --pink: #ec4899;
+      --cyan: #22d3ee;
+      --amber: #f59e0b;
+      --violet: #a78bfa;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg-dark); color: var(--text);
+      font-family: var(--font); user-select: none; -webkit-user-select: none;
+    }
+    button, input, select { font-family: inherit; color: inherit; }
+
+    /* Fullscreen 3D Perspective Canvas */
+    #field-canvas {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: block; z-index: 1; touch-action: none; cursor: grab;
+    }
+    #field-canvas:active { cursor: grabbing; }
+
+    /* Diegetic Pressure Vignette (Amber at 2.4s, Red at 3.2s+) */
+    #pressure-vignette {
+      position: fixed; inset: 0; z-index: 12; pointer-events: none;
+      opacity: 0; transition: opacity 0.18s ease;
+    }
+    #pressure-vignette.amber {
+      opacity: 1;
+      box-shadow: inset 36px 0 60px -18px rgba(245,158,11,0.58), inset -36px 0 60px -18px rgba(245,158,11,0.58);
+      animation: edgePulseAmber 0.7s infinite alternate ease-in-out;
+    }
+    #pressure-vignette.red {
+      opacity: 1;
+      box-shadow: inset 46px 0 76px -14px rgba(239,68,68,0.78), inset -46px 0 76px -14px rgba(239,68,68,0.78);
+      animation: edgePulseRed 0.38s infinite alternate ease-in-out;
+    }
+    @keyframes edgePulseAmber { from { opacity: 0.45; } to { opacity: 1; } }
+    @keyframes edgePulseRed { from { opacity: 0.6; } to { opacity: 1; } }
+
+    /* Catch / Result Marker Pop Overlay */
+    #result-pop {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.75);
+      z-index: 38; pointer-events: none; opacity: 0;
+      padding: 12px 26px; border-radius: 999px; font-size: clamp(20px, 4vw, 34px);
+      font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase;
+      transition: transform 0.18s cubic-bezier(0.2,1.2,0.4,1), opacity 0.18s ease;
+      text-shadow: 0 4px 18px rgba(0,0,0,0.65);
+      box-shadow: 0 14px 40px rgba(0,0,0,0.55);
+    }
+    #result-pop.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    #result-pop.good { background: rgba(21,128,61,0.94); border: 2px solid #86efac; color: #f0fdf4; }
+    #result-pop.bad { background: rgba(185,28,28,0.94); border: 2px solid #fca5a5; color: #fef2f2; }
+    #result-pop.safe { background: rgba(14,116,144,0.94); border: 2px solid #67e8f9; color: #ecfeff; }
+
+    /* Peripheral Slim Vertical Throw-Away Buttons */
+    .throw-away-btn {
+      position: fixed; top: 50%; transform: translateY(-50%); z-index: 26;
+      width: 28px; height: 156px; border-radius: 999px;
+      border: 1.5px solid rgba(34,211,238,0.58);
+      background: rgba(6,15,28,0.78); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      color: #a5f3fc; font-size: 9.5px; font-weight: 900; letter-spacing: 1.1px;
+      writing-mode: vertical-rl; text-orientation: mixed;
+      display: none; align-items: center; justify-content: center;
+      cursor: pointer; padding: 0;
+      box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+      transition: background 0.14s ease, transform 0.1s ease;
+    }
+    .throw-away-btn:hover { background: rgba(14,116,144,0.55); color: #fff; }
+    .throw-away-btn:active { transform: translateY(-50%) scale(0.95); }
+    #btn-throw-away-left { left: 6px; }
+    #btn-throw-away-right { right: 6px; }
+
+    /* ============================================================
+       1. START SCREEN MODE SELECTOR (4 MODE CARDS)
+       ============================================================ */
+    #start-screen {
+      position: fixed; inset: 0; z-index: 80;
+      background: radial-gradient(circle at 50% 25%, #16294a 0%, #070d19 65%, #04070e 100%);
+      display: flex; align-items: center; justify-content: center;
+      padding: 18px; overflow-y: auto;
+    }
+    .start-wrap { width: 100%; max-width: 1000px; text-align: center; }
+    .start-kicker {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fbbf24; font-size: 10px; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    .start-title {
+      margin: 0; font-size: clamp(28px, 5vw, 48px); font-weight: 900;
+      letter-spacing: -0.5px; line-height: 1.05;
+    }
+    .start-sub { color: var(--muted); font-size: 13px; margin: 8px 0 22px; font-weight: 600; }
+    .mode-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    @media (max-width: 820px) { .mode-cards { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 480px) { .mode-cards { grid-template-columns: 1fr; } }
+    .mode-card {
+      background: rgba(15, 23, 42, 0.88);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-radius: 20px; padding: 18px 15px;
+      text-align: left; cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .mode-card:hover { transform: translateY(-3px); background: rgba(23, 35, 61, 0.96); }
+    .mode-card:active { transform: scale(0.97); }
+    .mode-card.m-learn:hover { border-color: var(--green); }
+    .mode-card.m-comp:hover { border-color: var(--amber); }
+    .mode-card.m-free:hover { border-color: var(--cyan); }
+    .mode-card.m-draw:hover { border-color: var(--violet); }
+    .mc-tag { font-size: 9.5px; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; }
+    .mc-title { font-size: 19px; font-weight: 900; margin: 0; }
+    .mc-desc { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin: 0; }
+
+    /* ============================================================
+       ULTRA-THIN LANDSCAPE TOP HUD
+       ============================================================ */
+    #pocket-strip {
+      position: fixed; top: 0; left: 0; right: 0; height: 5px;
+      background: rgba(255,255,255,0.12); z-index: 30; pointer-events: none;
+    }
+    #pocket-strip-fill { height: 100%; width: 100%; background: #34d399; transition: background 0.12s ease; }
+    #top-minimal-bar {
+      position: fixed; top: 9px; left: 10px; right: 10px; z-index: 25;
+      display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+    }
+    .pill-dd {
+      pointer-events: auto; background: rgba(6,9,17,0.88);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(251,191,36,0.45); border-radius: 999px;
+      padding: 6px 13px; display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12.5px; font-weight: 900;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    }
+    .pill-dd .sub { color: var(--muted); font-size: 11px; font-weight: 700; }
+    .pill-dd .hash-chip {
+      padding: 1px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 900;
+      background: rgba(34,211,238,0.18); color: #a5f3fc; border: 1px solid rgba(34,211,238,0.4);
+    }
+    #btn-menu-toggle {
+      pointer-events: auto; background: rgba(6,9,17,0.86);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.2); border-radius: 999px;
+      padding: 6px 14px; font-size: 11px; font-weight: 900; letter-spacing: 0.5px;
+      cursor: pointer;
+    }
+    #charge-banner {
+      display: none; position: fixed; top: 48px; left: 50%; transform: translateX(-50%);
+      z-index: 28; background: rgba(6,9,17,0.92); border: 1.5px solid #fff;
+      border-radius: 999px; padding: 5px 14px; font-size: 11px; font-weight: 900;
+      letter-spacing: 0.6px; pointer-events: none;
+    }
+
+    /* ============================================================
+       COLLAPSIBLE MENU DRAWER (TENDENCIES + FREE PLAY PICKER)
+       ============================================================ */
+    #menu-drawer {
+      position: fixed; top: 0; right: 0; bottom: 0; width: min(340px, 92vw); z-index: 50;
+      background: var(--panel-solid); border-left: 1px solid var(--border);
+      box-shadow: -20px 0 50px rgba(0,0,0,0.68);
+      transform: translateX(102%); transition: transform 0.22s ease;
+      display: flex; flex-direction: column; overflow-y: auto; padding: 14px; gap: 10px;
+    }
+    #menu-drawer.open { transform: translateX(0); }
+    .drawer-head {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px;
+    }
+    .drawer-head h3 { margin: 0; font-size: 15px; font-weight: 900; }
+    .drawer-sec {
+      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 13px; padding: 10px;
+    }
+    .drawer-lbl {
+      display: block; font-size: 9.5px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.7px; color: var(--muted); margin-bottom: 6px;
+    }
+    .stat-grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .stat-mini { background: #060911; border-radius: 9px; padding: 7px; text-align: center; }
+    .stat-mini .sl { font-size: 8.5px; color: var(--muted); font-weight: 800; text-transform: uppercase; }
+    .stat-mini .sv { font-size: 14px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .stat-mini .ss { font-size: 9.5px; color: var(--muted); font-weight: 700; margin-top: 1px; }
+
+    .tendency-bar {
+      display: flex; height: 8px; border-radius: 999px; overflow: hidden;
+      background: rgba(255,255,255,0.1); margin: 5px 0 4px;
+    }
+    .tb-early { background: var(--cyan); }
+    .tb-ontime { background: var(--green); }
+    .tb-late { background: var(--red); }
+    .tendency-legend { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
+
+    .setting-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; }
+    .setting-line strong { font-size: 12px; display: block; }
+    .setting-line small { font-size: 10px; color: var(--muted); display: block; }
+    .switch { position: relative; display: inline-block; width: 44px; height: 24px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background-color: rgba(255,255,255,0.2); transition: .2s; border-radius: 999px;
+    }
+    .slider:before {
+      position: absolute; content: ""; height: 18px; width: 18px; left: 3px; bottom: 3px;
+      background-color: white; transition: .2s; border-radius: 50%;
+    }
+    input:checked + .slider { background-color: var(--green); }
+    input:checked + .slider:before { transform: translateX(20px); }
+
+    .play-select {
+      width: 100%; background: #060911; border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 9px; padding: 7px 9px; font-size: 11.5px; font-weight: 700; color: #f8fafc;
+    }
+
+    /* ============================================================
+       CENTER SNAP TRIGGER (RIGHT BELOW THE OFFENSIVE CENTER)
+       ============================================================ */
+    #btn-snap {
+      position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%);
+      z-index: 22; display: none; padding: 13px 34px; border-radius: 999px;
+      border: 2px solid #fde68a; background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+      color: #0b1120; font-size: 15px; font-weight: 900; letter-spacing: 0.8px;
+      cursor: pointer; box-shadow: 0 8px 26px rgba(245,158,11,0.52);
+      animation: pulseSnap 1.8s infinite ease-in-out;
+      white-space: nowrap;
+    }
+    @keyframes pulseSnap {
+      0%, 100% { box-shadow: 0 8px 26px rgba(245,158,11,0.45); transform: translateX(-50%) scale(1); }
+      50% { box-shadow: 0 10px 34px rgba(245,158,11,0.75); transform: translateX(-50%) scale(1.03); }
+    }
+    #btn-snap:active { transform: translateX(-50%) scale(0.96); }
+
+    #bottom-bar { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 20; pointer-events: none; }
+    #bottom-hint {
+      background: rgba(6,9,17,0.82); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 999px; padding: 4px 12px; font-size: 10.5px; font-weight: 600;
+      color: rgba(248,250,252,0.92); white-space: nowrap;
+    }
+
+    /* ============================================================
+       MODALS
+       ============================================================ */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 40;
+      background: rgba(4,7,14,0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center;
+      padding: 10px; overflow-y: auto;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 780px; max-height: 95vh; overflow-y: auto;
+      background: var(--panel-solid); border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 20px; padding: 14px; box-shadow: 0 24px 64px rgba(0,0,0,0.72);
+    }
+    .modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .modal-title { margin: 0; font-size: 17px; font-weight: 900; }
+    .modal-sub { font-size: 11px; color: var(--muted); margin-top: 2px; font-weight: 600; }
+
+    .badge {
+      padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 900;
+      text-transform: uppercase; letter-spacing: 0.5px; display: inline-block;
+    }
+    .b-amber { background: rgba(245,158,11,0.2); color: #fbbf24; border: 1px solid rgba(245,158,11,0.45); }
+    .b-green { background: rgba(34,197,94,0.2); color: #86efac; border: 1px solid rgba(34,197,94,0.45); }
+    .b-red { background: rgba(239,68,68,0.22); color: #fca5a5; border: 1px solid rgba(239,68,68,0.5); }
+    .b-cyan { background: rgba(34,211,238,0.18); color: #a5f3fc; border: 1px solid rgba(34,211,238,0.4); }
+    .b-violet { background: rgba(167,139,250,0.2); color: #ddd6fe; border: 1px solid rgba(167,139,250,0.48); }
+
+    .combined-card-wrap {
+      background: #060911; border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 13px; overflow: hidden; margin: 8px 0;
+    }
+    .combined-card-head {
+      padding: 5px 10px; font-size: 9.5px; font-weight: 800; text-transform: uppercase;
+      background: rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center;
+    }
+    #ps-combined-canvas, #draw-canvas {
+      width: 100%; height: auto; aspect-ratio: 16 / 9; display: block; background: #0c351d;
+    }
+    #draw-canvas { cursor: crosshair; touch-action: none; }
+
+    .learn-split { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    @media (min-width: 680px) { .learn-split.quiz-active { grid-template-columns: 1.25fr 1fr; align-items: start; } }
+
+    .prog-legend {
+      display: none; flex-wrap: wrap; gap: 6px; margin: 6px 0;
+      padding: 6px 9px; border-radius: 10px; background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.1); font-size: 10.5px; font-weight: 900;
+    }
+    .prog-legend.visible { display: flex; }
+
+    .quiz-options { display: flex; flex-direction: column; gap: 7px; margin: 8px 0; }
+    .quiz-opt {
+      width: 100%; text-align: left; padding: 9px 12px; border-radius: 11px;
+      background: rgba(255,255,255,0.05); border: 1.5px solid rgba(255,255,255,0.14);
+      font-size: 12px; font-weight: 800; cursor: pointer; transition: all 0.14s ease;
+    }
+    .quiz-opt:hover { background: rgba(255,255,255,0.11); }
+    .quiz-opt.correct { background: rgba(34,197,94,0.22); border-color: var(--green); color: #bbf7d0; }
+    .quiz-opt.wrong { background: rgba(239,68,68,0.22); border-color: var(--red); color: #fecaca; }
+
+    .feedback-box {
+      background: rgba(255,255,255,0.05); border-left: 4px solid var(--amber);
+      border-radius: 10px; padding: 9px 11px; margin: 8px 0; font-size: 12px; line-height: 1.45;
+    }
+    .points-hero { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin: 4px 0 6px; }
+    .points-hero .big { font-size: 40px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
+    .points-hero .of { font-size: 14px; font-weight: 800; color: var(--muted); }
+
+    /* 50 / 30 / 20 Score Breakdown Strip */
+    .split-score-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+    .ss-cell {
+      background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 6px 4px; text-align: center;
+    }
+    .ss-cell .ssl { font-size: 8.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+    .ss-cell .ssv { font-size: 14px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .ss-bar { height: 4px; border-radius: 999px; background: rgba(255,255,255,0.12); margin: 4px 8px 0; overflow: hidden; }
+    .ss-bar > div { height: 100%; border-radius: 999px; }
+
+    .metrics-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0; }
+    .metric-cell { background: #060911; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 7px 4px; text-align: center; }
+    .metric-cell .ml { font-size: 9px; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+    .metric-cell .mv { font-size: 13px; font-weight: 900; margin-top: 2px; }
+
+    .learn-session-strip {
+      display: none; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0;
+      padding: 8px; border-radius: 11px; background: rgba(34,197,94,0.08);
+      border: 1px solid rgba(34,197,94,0.28); text-align: center;
+    }
+    .learn-session-strip.show { display: grid; }
+    .lss-lbl { font-size: 8.5px; font-weight: 800; color: #86efac; text-transform: uppercase; }
+    .lss-val { font-size: 12.5px; font-weight: 900; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .draw-score-strip {
+      display: none; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 8px 0;
+      padding: 9px; border-radius: 11px; background: rgba(167,139,250,0.1);
+      border: 1px solid rgba(167,139,250,0.35); text-align: center;
+    }
+    .draw-score-strip.show { display: grid; }
+
+    .draw-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; margin: 6px 0; }
+    .draw-chip-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+    .wr-chip {
+      padding: 3px 8px; border-radius: 999px; font-size: 10px; font-weight: 900;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06);
+    }
+    .wr-chip.drawn { background: rgba(34,197,94,0.22); border-color: var(--green); color: #bbf7d0; }
+
+    .btn-primary, .btn-secondary, .btn-amber, .btn-violet {
+      width: 100%; padding: 11px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 900; cursor: pointer;
+    }
+    .btn-primary { border: none; background: linear-gradient(180deg, #34d399 0%, #059669 100%); color: #04150e; }
+    .btn-amber { border: none; background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%); color: #0b1120; }
+    .btn-violet { border: none; background: linear-gradient(180deg, #a78bfa 0%, #7c3aed 100%); color: #ffffff; }
+    .btn-secondary { border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.08); color: var(--text); font-size: 12.5px; font-weight: 800; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .btn-row3 { display: grid; grid-template-columns: 1fr 1.25fr 0.9fr; gap: 8px; margin-top: 10px; }
+    .hud-btn {
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+      padding: 6px 10px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+
+    .tut-dots { display: flex; gap: 5px; margin-bottom: 8px; }
+    .tut-dot { flex: 1; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.15); }
+    .tut-dot.active { background: #fbbf24; }
+    .tut-dot.done { background: #22c55e; }
+
+    /* TEACH TAPE 5-STEP REPLAY */
+    #replay-canvas {
+      width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0c351d;
+      border-radius: 14px; border: 1px solid rgba(255,255,255,0.18); display: block;
+    }
+    .tt-card {
+      margin-top: 10px; background: #0f1713;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px; padding: 12px 14px;
+    }
+    .tt-kicker { font-size: 11px; font-weight: 900; color: #fbbf24; letter-spacing: 0.3px; }
+    .tt-title { font-size: 17px; font-weight: 900; margin: 2px 0 4px; color: #f8fafc; }
+    .tt-body { font-size: 13px; color: #cbd5e1; line-height: 1.44; margin: 0; }
+    .tt-controls {
+      display: grid; grid-template-columns: 1fr 1.4fr 1fr 0.9fr; gap: 8px;
+      align-items: center; margin-top: 12px;
+    }
+    @media (max-width: 520px) { .tt-controls { grid-template-columns: repeat(2, 1fr); } }
+    .tt-pill {
+      padding: 10px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800;
+      cursor: pointer; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06); color: #f8fafc;
+      transition: transform 0.1s ease, background 0.14s ease;
+    }
+    .tt-pill:active { transform: scale(0.97); }
+    .tt-pill:disabled { opacity: 0.38; cursor: default; }
+    .tt-pill-next {
+      background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+      border: 1.5px solid #86efac; color: #ffffff;
+      box-shadow: 0 6px 18px rgba(34,197,94,0.35);
+    }
+    .tt-pill-skip { background: rgba(251,191,36,0.14); border-color: rgba(251,191,36,0.45); color: #fde68a; }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       1. START SCREEN MODE SELECTOR (4 MODES)
+       ============================================================ -->
+  <section id="start-screen">
+    <div class="start-wrap">
+      <div class="start-kicker">HS Field (53.3 Yds) &bull; v12 Final &bull; Dynamic Read &amp; v9 INT Balance</div>
+      <h1 class="start-title">QB Vision Pro v12</h1>
+      <p class="start-sub">5-question Learning quiz, Competitive pre-play cards, Free Play custom reps, Draggable Drawing Mode &amp; Teach Tape ball-flight line.</p>
+
+      <div class="mode-cards">
+        <button class="mode-card m-learn" data-launch="LEARNING" type="button">
+          <span class="mc-tag" style="color:var(--green);">1. 5-Question Quiz</span>
+          <h2 class="mc-title">Learning</h2>
+          <p class="mc-desc">2D scouting card paired with all 5 pre-snap questions: Box Count, Safety Shell, Coverage Family, Key Defender &amp; Target Read.</p>
+        </button>
+
+        <button class="mode-card m-comp" data-launch="COMPETITIVE" type="button">
+          <span class="mc-tag" style="color:var(--amber);">2. 5-Play Series</span>
+          <h2 class="mc-title">Competitive</h2>
+          <p class="mc-desc">Full 2D pre-play card before every snap. 50/30/20 scoring, D&amp;D checkdown caps, v9 INT balance &amp; direct Teach Tape &rarr; Next Play.</p>
+        </button>
+
+        <button class="mode-card m-free" data-launch="FREEPLAY" type="button">
+          <span class="mc-tag" style="color:var(--cyan);">3. Practice Reps</span>
+          <h2 class="mc-title">Free Play</h2>
+          <p class="mc-desc">Continuous live reps with instant reset and custom play selection from the 24-play 2x2 / 3x1 spread playbook inside the Menu.</p>
+        </button>
+
+        <button class="mode-card m-draw" data-launch="DRAWING" type="button">
+          <span class="mc-tag" style="color:var(--violet);">4. Sketch &amp; Run 3D</span>
+          <h2 class="mc-title">Drawing</h2>
+          <p class="mc-desc">Hold any WR/RB icon (~300ms) to move it, or drag immediately to draw a route against the live defense, plus Draw/Move toggle pill.</p>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Diegetic Pressure Vignette -->
+  <div id="pressure-vignette"></div>
+
+  <!-- Crisp Catch / Result Marker Pop -->
+  <div id="result-pop">COMPLETION</div>
+
+  <!-- Peripheral Slim Vertical Throw-Away Buttons -->
+  <button id="btn-throw-away-left" class="throw-away-btn" type="button">THROW AWAY</button>
+  <button id="btn-throw-away-right" class="throw-away-btn" type="button">THROW AWAY</button>
+
+  <!-- Ultra-Thin Top Pocket Timer Bar -->
+  <div id="pocket-strip"><div id="pocket-strip-fill"></div></div>
+
+  <!-- Decluttered Landscape Top Bar -->
+  <div id="top-minimal-bar">
+    <div class="pill-dd">
+      <span id="hud-dd">1st &amp; 10</span>
+      <span class="sub" id="hud-yl">Own 32</span>
+      <span class="hash-chip" id="hud-hash">MID</span>
+      <span class="sub" id="hud-comp-tag" style="color:#fbbf24; display:none;">&bull; 1/5</span>
+    </div>
+    <button id="btn-menu-toggle" type="button">&#9776; MENU</button>
+  </div>
+
+  <div id="charge-banner">HOLD TO CHARGE</div>
+
+  <!-- 3D Perspective Canvas -->
+  <canvas id="field-canvas"></canvas>
+
+  <!-- Center Snap Trigger (Positioned Right Below the Offensive Center) -->
+  <button id="btn-snap" type="button">SNAP BALL</button>
+
+  <div id="bottom-bar">
+    <div id="bottom-hint">Drag or use Arrow Keys to scan sidelines &bull; Hold WR/RB to charge throw</div>
+  </div>
+
+  <!-- ============================================================
+       COLLAPSIBLE MENU DRAWER (TENDENCIES + FREE PLAY PICKER)
+       ============================================================ -->
+  <aside id="menu-drawer">
+    <div class="drawer-head">
+      <h3>&#9881; Menu</h3>
+      <button class="hud-btn" id="btn-menu-close" type="button">Close</button>
+    </div>
+
+    <div class="drawer-sec">
+      <span class="drawer-lbl">Session Analytics</span>
+      <div class="stat-grid2">
+        <div class="stat-mini">
+          <div class="sl">Plays</div>
+          <div class="sv" id="menu-plays">0</div>
+          <div class="ss" id="menu-comp">0/0 comp</div>
+        </div>
+        <div class="stat-mini">
+          <div class="sl">Total Pts</div>
+          <div class="sv" id="menu-pts" style="color:#fbbf24;">0</div>
+          <div class="ss" id="menu-avg">Avg: 0.0 pts</div>
+        </div>
+        <div class="stat-mini">
+          <div class="sl">Efficient Plays</div>
+          <div class="sv" id="menu-eff" style="color:var(--green);">0/0</div>
+          <div class="ss" id="menu-eff-pct">0%</div>
+        </div>
+        <div class="stat-mini">
+          <div class="sl">1st Downs</div>
+          <div class="sv" id="menu-fd" style="color:var(--cyan);">0</div>
+          <div class="ss">3rd/4th conv = eff</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <span class="drawer-lbl">Tendencies &amp; Weak-Spot Tracking</span>
+      <div class="stat-grid2" style="margin-bottom:8px;">
+        <div class="stat-mini">
+          <div class="sl">Best Coverage</div>
+          <div class="sv" id="menu-best-cov" style="color:var(--green); font-size:12px;">&mdash;</div>
+          <div class="ss" id="menu-best-cov-avg">Avg: &mdash;</div>
+        </div>
+        <div class="stat-mini">
+          <div class="sl">Worst Coverage</div>
+          <div class="sv" id="menu-worst-cov" style="color:var(--red); font-size:12px;">&mdash;</div>
+          <div class="ss" id="menu-worst-cov-avg">Avg: &mdash;</div>
+        </div>
+      </div>
+      <span class="drawer-lbl" style="margin-bottom:2px;">Timing Habits (Early | On Time | Late)</span>
+      <div class="tendency-bar">
+        <div class="tb-early" id="tb-early" style="width:0%;"></div>
+        <div class="tb-ontime" id="tb-ontime" style="width:0%;"></div>
+        <div class="tb-late" id="tb-late" style="width:0%;"></div>
+      </div>
+      <div class="tendency-legend">
+        <span style="color:var(--cyan);" id="tl-early">Early 0%</span>
+        <span style="color:var(--green);" id="tl-ontime">On Time 0%</span>
+        <span style="color:var(--red);" id="tl-late">Late 0%</span>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <span class="drawer-lbl">Custom Play Picker (Free Play / Practice)</span>
+      <select id="play-picker" class="play-select"></select>
+      <div class="btn-row" style="margin-top:6px;">
+        <button class="hud-btn" id="btn-load-selected-play" type="button" style="border-color:rgba(34,211,238,0.5); color:#a5f3fc;">Load Play</button>
+        <button class="hud-btn" id="btn-instant-reset" type="button">Reset Rep</button>
+      </div>
+    </div>
+
+    <div class="drawer-sec">
+      <span class="drawer-lbl">Settings</span>
+      <div class="setting-line">
+        <div>
+          <strong>Coach Progression</strong>
+          <small>OFF default &bull; 1=Green, 2=Yellow, 3=Red, Chk=Pink</small>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="toggle-progression" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="setting-line">
+        <div>
+          <strong>Pan Sensitivity</strong>
+          <small>Drag speed</small>
+        </div>
+        <input type="range" id="sens-slider" min="0.5" max="1.8" step="0.1" value="1.0" style="width:96px; accent-color:#fbbf24;" />
+      </div>
+      <div class="btn-row" style="margin-top:8px;">
+        <button class="hud-btn" id="btn-view-card" type="button">View Card</button>
+        <button class="hud-btn" id="btn-return-start" type="button" style="color:#fbbf24; border-color:rgba(245,158,11,0.45);">Main Menu</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============================================================
+       MODAL 1: COMBINED OFFENSE + DEFENSE CARD (5-QUESTION QUIZ)
+       ============================================================ -->
+  <div class="modal-backdrop" id="modal-presnap">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="badge b-amber" id="ps-badge-dd">1st Down &bull; Own 32</span>
+            <span class="badge b-cyan" id="ps-badge-hash">Middle Hash</span>
+            <span class="badge b-red" id="ps-badge-def">4-2 Light Box &bull; 11 Def</span>
+          </div>
+          <h2 class="modal-title" id="ps-play-title" style="margin-top:5px;">2x2 — Smash Y-Cross</h2>
+          <div class="modal-sub" id="ps-play-sub">Combined Card: HS 53.3 yd field synced 1-to-1 with 3D</div>
+        </div>
+      </div>
+
+      <div class="learn-split" id="learn-split-wrap">
+        <div>
+          <div class="combined-card-wrap">
+            <div class="combined-card-head">
+              <span>Combined Offense + 11-Man Defense Card</span>
+              <span style="color:#fbbf24;">Yellow Line = 1st Down</span>
+            </div>
+            <canvas id="ps-combined-canvas" width="560" height="315"></canvas>
+          </div>
+          <div class="prog-legend" id="ps-prog-legend"></div>
+          <div class="feedback-box" id="ps-tip-box" style="margin:6px 0 0; font-size:11.5px;"></div>
+        </div>
+
+        <div id="quiz-side-panel" style="display:none;">
+          <div class="tut-dots" id="quiz-dots"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="badge b-green" id="quiz-step-badge">Question 1 of 5</span>
+            <span class="modal-sub" id="quiz-score-tag">Score: 0/0</span>
+          </div>
+          <h3 style="margin:8px 0 4px; font-size:14px; font-weight:900;" id="quiz-question">Question</h3>
+          <div class="quiz-options" id="quiz-options"></div>
+          <div class="feedback-box" id="quiz-feedback" style="display:none; border-left-color:var(--green); font-size:11.5px;"></div>
+          <button class="btn-amber" id="quiz-next-btn" type="button" style="display:none; margin-top:6px;">Next Question &rarr;</button>
+        </div>
+      </div>
+
+      <button class="btn-amber" id="btn-ready-snap" type="button" style="margin-top:10px;">View Field &amp; Snap &rarr;</button>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 2: DRAW THE PLAY MODE (LIVE DEFENSE + DRAGGABLE ICONS)
+       ============================================================ -->
+  <div class="modal-backdrop" id="modal-draw">
+    <div class="modal-card" style="max-width:760px;">
+      <div class="modal-header">
+        <div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="badge b-violet">Drawing Mode</span>
+            <span class="badge b-amber" id="draw-badge-dd">1st &amp; 10 &bull; Own 32</span>
+            <span class="badge b-cyan" id="draw-badge-hash">Middle Hash</span>
+            <span class="badge b-red" id="draw-badge-def">4-2 &bull; 11 Def</span>
+          </div>
+          <h2 class="modal-title" style="margin-top:5px;" id="draw-title">Sketch Your Route Concept vs. This Look</h2>
+          <div class="modal-sub"><strong>Hold (~300ms)</strong> any WR/RB icon to move it, or <strong>drag immediately</strong> to draw a route.</div>
+        </div>
+        <button class="hud-btn" id="btn-draw-toggle-form" type="button">Set: 2x2</button>
+      </div>
+
+      <div class="combined-card-wrap">
+        <div class="combined-card-head">
+          <span>Interactive Field &bull; Hold to Move / Drag to Draw</span>
+          <span style="color:#fbbf24;">Yellow Line = 1st Down</span>
+        </div>
+        <canvas id="draw-canvas" width="640" height="360"></canvas>
+      </div>
+
+      <div class="draw-toolbar">
+        <div class="draw-chip-row" id="draw-wr-chips"></div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="hud-btn" id="btn-draw-mode-toggle" type="button" style="border-color:rgba(167,139,250,0.6); color:#ddd6fe;">Mode: Draw</button>
+          <button class="hud-btn" id="btn-draw-undo" type="button">Undo</button>
+          <button class="hud-btn" id="btn-draw-clear" type="button">Clear All</button>
+        </div>
+      </div>
+
+      <div class="feedback-box" id="draw-feedback-box" style="display:none; border-left-color:var(--violet);"></div>
+
+      <div class="btn-row">
+        <button class="btn-secondary" id="btn-draw-home" type="button">Main Menu</button>
+        <button class="btn-violet" id="btn-draw-run" type="button">Grade Design &amp; Run 3D &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 3: POST-PLAY RESULT (50/30/20 + TIMING + DYNAMIC BEST)
+       ============================================================ -->
+  <div class="modal-backdrop" id="modal-result">
+    <div class="modal-card" style="max-width:600px;">
+      <div style="text-align:center;">
+        <div style="display:flex; gap:6px; justify-content:center; flex-wrap:wrap;">
+          <span class="badge" id="res-badge">COMPLETION</span>
+          <span class="badge" id="res-eff-badge">EFFICIENT PLAY</span>
+          <span class="badge" id="res-timing-badge">ON TIME</span>
+        </div>
+        <div class="points-hero">
+          <span class="big" id="res-points">+88</span>
+          <span class="of">/ 100 pts</span>
+        </div>
+        <div class="modal-sub" id="res-subtitle">2x2 — Smash Y-Cross vs 4-2 Cover 2</div>
+      </div>
+
+      <div class="split-score-strip">
+        <div class="ss-cell">
+          <div class="ssl">Read &amp; Timing (50)</div>
+          <div class="ssv" id="res-s-read" style="color:var(--green);">42 / 50</div>
+          <div class="ss-bar"><div id="bar-s-read" style="width:84%; background:var(--green);"></div></div>
+        </div>
+        <div class="ss-cell">
+          <div class="ssl">Ball &amp; Placement (30)</div>
+          <div class="ssv" id="res-s-ball" style="color:var(--cyan);">26 / 30</div>
+          <div class="ss-bar"><div id="bar-s-ball" style="width:87%; background:var(--cyan);"></div></div>
+        </div>
+        <div class="ss-cell">
+          <div class="ssl">Result &amp; YAC (20)</div>
+          <div class="ssv" id="res-s-res" style="color:var(--amber);">16 / 20</div>
+          <div class="ss-bar"><div id="bar-s-res" style="width:80%; background:var(--amber);"></div></div>
+        </div>
+      </div>
+
+      <div class="metrics-strip">
+        <div class="metric-cell"><div class="ml">Yards</div><div class="mv" id="res-yds">+14</div></div>
+        <div class="metric-cell"><div class="ml">YAC</div><div class="mv" id="res-rac">+6</div></div>
+        <div class="metric-cell"><div class="ml">Throw</div><div class="mv" id="res-throw">LOB</div></div>
+        <div class="metric-cell"><div class="ml">Release</div><div class="mv" id="res-time">1.9s</div></div>
+      </div>
+
+      <div class="draw-score-strip" id="res-draw-strip">
+        <div>
+          <div class="lss-lbl" style="color:#ddd6fe;">Play Design Score</div>
+          <div class="lss-val" id="res-design-pts" style="color:#c4b5fd;">85 / 100</div>
+        </div>
+        <div>
+          <div class="lss-lbl" style="color:#fde68a;">Execution Score</div>
+          <div class="lss-val" id="res-exec-pts" style="color:#fbbf24;">80 / 100</div>
+        </div>
+      </div>
+
+      <div class="learn-session-strip" id="res-learn-strip">
+        <div>
+          <div class="lss-lbl">Total / Avg Pts</div>
+          <div class="lss-val" id="res-learn-pts">0 &bull; Avg: 0.0</div>
+        </div>
+        <div>
+          <div class="lss-lbl">Efficient Plays</div>
+          <div class="lss-val" id="res-learn-eff">0/0 (0%)</div>
+        </div>
+        <div>
+          <div class="lss-lbl">Timing Habits</div>
+          <div class="lss-val" id="res-learn-timing">E:0% O:0% L:0%</div>
+        </div>
+      </div>
+
+      <div class="feedback-box" id="res-feedback"></div>
+
+      <div class="btn-row3">
+        <button class="btn-secondary" id="btn-res-home" type="button">Main Menu</button>
+        <button class="btn-secondary" id="btn-watch-replay" type="button" style="border-color:rgba(251,191,36,0.5); color:#fde68a;">Teach Tape (5 Steps)</button>
+        <button class="btn-primary" id="btn-next-play" type="button">Next Play &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 4: COMPETITIVE 5-PLAY SUMMARY
+       ============================================================ -->
+  <div class="modal-backdrop" id="modal-comp-end">
+    <div class="modal-card" style="max-width:520px; text-align:center;">
+      <span class="badge b-amber">Series Complete</span>
+      <h2 class="modal-title" style="margin-top:8px;">Competitive Final Score</h2>
+      <div class="points-hero" style="margin:14px 0;">
+        <span class="big" id="comp-final-pts" style="color:#fbbf24;">390</span>
+        <span class="of">/ 500 pts</span>
+      </div>
+      <div class="feedback-box" id="comp-summary-text" style="text-align:left;"></div>
+      <div class="btn-row">
+        <button class="btn-secondary" id="btn-comp-home" type="button">Main Menu</button>
+        <button class="btn-amber" id="btn-comp-again" type="button">Play Again (5 Plays)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       MODAL 5: 5-STEP 'TEACH TAPE' REPLAY (+ BALL-FLIGHT LINE)
+       ============================================================ -->
+  <div class="modal-backdrop" id="modal-replay">
+    <div class="modal-card" style="max-width:740px;">
+      <div class="modal-header" style="margin-bottom:6px;">
+        <div>
+          <span class="badge b-amber">Teach Tape &bull; 5-Step Film Room</span>
+          <h2 class="modal-title" id="tt-header-play" style="margin-top:4px;">Play Breakdown</h2>
+        </div>
+        <button class="hud-btn" id="btn-close-replay" type="button">Close</button>
+      </div>
+
+      <canvas id="replay-canvas" width="640" height="360"></canvas>
+
+      <div class="tt-card">
+        <div class="tt-kicker" id="tt-kicker">Step 1 of 5</div>
+        <div class="tt-title" id="tt-title">Before the snap</div>
+        <p class="tt-body" id="tt-body">Look at the safety depth and leverage before the ball moves.</p>
+      </div>
+
+      <div class="tt-controls">
+        <button class="tt-pill" id="tt-prev" type="button">&larr; Prev</button>
+        <button class="tt-pill tt-pill-next" id="tt-next" type="button">Next &rarr;</button>
+        <button class="tt-pill tt-pill-skip" id="tt-run-back" type="button">Run It Back &#8634;</button>
+        <button class="tt-pill" id="tt-next-play" type="button" style="border-color:rgba(34,197,94,0.55); color:#86efac;">Next Play &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* ============================================================
+         1. HIGH SCHOOL FIELD CONSTANTS (53.3 YDS WIDE, 1-TO-1 SYNC)
+         ============================================================ */
+      const HS_FIELD_W = 53.3;
+      const HS_HALF_W = HS_FIELD_W / 2; // 26.65 yds
+      const HS_HASH_X = 8.9;            // ±8.9 yds from center
+      const HS_NUM_X = 19.6;            // High school numbers approx X
+
+      const MAX_POCKET_TIME = 3.85;
+      const PROG_COLORS = ['#22c55e', '#eab308', '#ef4444', '#ec4899'];
+
+      const HASH_SPOTS = [
+        { key: 'LEFT', label: 'Left Hash', short: 'L-HASH', x: -HS_HASH_X },
+        { key: 'MID',  label: 'Middle',    short: 'MID',    x: 0 },
+        { key: 'RIGHT',label: 'Right Hash',short: 'R-HASH', x: HS_HASH_X }
+      ];
+
+      /* ============================================================
+         2. 24-PLAY SPREAD PLAYBOOK (12 2x2, 12 3x1, ZERO TIGHT ENDS)
+         ============================================================ */
+      const PLAYBOOK = [
+        // --- 12 x 2x2 SPREAD CONCEPTS ---
+        { id:'2x2_smash_ycross', formation:'2x2', name:'Smash Y-Cross', situ:'MED',
+          tip:'Read the corner on the Smash side; if he squats for the hitch, hit the deep corner with LOB. Cross works backside vs Man/C3.',
+          progression:['Z','Y','H','RB'], bestThrow:{X:'BULLET',H:'TOUCH',Y:'LOB',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.3,2.0],H:[1.9,2.6],Y:[2.0,2.8],Z:[1.8,2.6],RB:[1.2,2.2]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,5.2],[-16.5,5.2]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.1,best:['Cover 3','Cover 4'],route:[[-12,11.5],[-2,16.5],[12,19]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.2,best:['Cover 2','Cover 3'],route:[[12,10.5],[21.5,19.5]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.2,best:['Cover 4'],route:[[20.5,5.8],[20.5,4.8]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'2x2_curl_flat', formation:'2x2', name:'Curl / Flat', situ:'SHORT',
+          tip:'Stretch the flat defender horizontally. If he widens with the RB/slot flat, rip the curl behind him with a BULLET.',
+          progression:['Z','Y','X','RB'], bestThrow:{X:'BULLET',H:'TOUCH',Y:'BULLET',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.4,2.1],H:[1.1,1.8],Y:[1.1,1.8],Z:[1.5,2.2],RB:[1.1,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.1,best:['Cover 3','Cover 4'],route:[[-20.5,11.5],[-19.5,10.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 2'],route:[[-14,3.5],[-21.5,4.5]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.2,best:['Cover 2','Cover 0'],route:[[14,3.5],[21.5,4.5]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.1,best:['Cover 3','Cover 4'],route:[[20.5,11.5],[19.5,10.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[6.5,-2.5],[12.5,2.2]]}
+          ]},
+        { id:'2x2_slant_flat', formation:'2x2', name:'Slant / Flat', situ:'SHORT',
+          tip:'Quick 3-step game. Throw the slant inside vs soft corners, or hit the flat right away if the overhang drops inside.',
+          progression:['X','H','Z','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.0,1.6],H:[1.0,1.6],Y:[1.0,1.6],Z:[1.0,1.6],RB:[1.0,1.8]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1','Cover 3'],route:[[-20.5,3.2],[-13.5,8.2]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.1,best:['Cover 2'],route:[[-14.5,3.0],[-22.5,3.8]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.1,best:['Cover 2'],route:[[14.5,3.0],[22.5,3.8]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.2,best:['Cover 0','Cover 1','Cover 3'],route:[[20.5,3.2],[13.5,8.2]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-7,-2.2],[-14,2.0]]}
+          ]},
+        { id:'2x2_mesh', formation:'2x2', name:'Mesh', situ:'SHORT',
+          tip:'Man-beater! H and Y rub underneath; hit the crosser running free across the middle right past the LBs.',
+          progression:['H','Y','Z','RB'], bestThrow:{X:'TOUCH',H:'BULLET',Y:'BULLET',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.6,2.4],H:[1.4,2.2],Y:[1.4,2.2],Z:[1.5,2.2],RB:[1.3,2.2]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 3'],route:[[-20.5,14.5],[-18.5,12.5]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.3,best:['Cover 0','Cover 1'],route:[[-4,5.2],[8,5.5],[17,6.2]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.3,best:['Cover 0','Cover 1','Cover 2'],route:[[4,6.4],[-8,6.6],[-17,7.2]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.2,best:['Cover 4'],route:[[20.5,11.0],[11.5,11.5]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[6.5,-2.5],[14,2.4]]}
+          ]},
+        { id:'2x2_mills', formation:'2x2', name:'Mills (Post / Dig)', situ:'LONG',
+          tip:'High-low the middle safety: Dig pulls him down, opening the Post over the top against Cover 4 and Cover 2!',
+          progression:['X','Y','H','RB'], bestThrow:{X:'LOB',H:'BULLET',Y:'TOUCH',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[2.0,2.8],H:[1.7,2.4],Y:[1.8,2.5],Z:[1.6,2.3],RB:[1.3,2.2]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.4,best:['Cover 4','Cover 2','Cover 1'],route:[[-20.5,13.5],[-10,24.5],[0,32]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 3'],route:[[-12,12.5],[-1,12.5],[9,12.5]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[12,12.0],[3,12.0],[-6,12.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.2,best:['Cover 0'],route:[[20.5,14.0],[20.5,24.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[6.5,-2.5],[14,2.4]]}
+          ]},
+        { id:'2x2_dagger', formation:'2x2', name:'Dagger', situ:'LONG',
+          tip:'Y clears the deep middle vertically so X/H can attack the vacated dig window at 13–15 yards.',
+          progression:['H','Y','Z','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'LOB',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.5,2.2],H:[1.7,2.4],Y:[1.9,2.8],Z:[1.5,2.2],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 2'],route:[[-20.5,10.0],[-20.5,19.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[-12,13.5],[1,13.5],[11,13.5]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.4,best:['Cover 2','Cover 1'],route:[[12,15.0],[9,28.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.2,best:['Cover 0'],route:[[20.5,11.5],[17,10.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'2x2_4verts', formation:'2x2', name:'4-Verts', situ:'LONG',
+          tip:'Attack the seams against Cover 2 and Cover 3. Watch the safety—if he stays deep, check to the RB or quick hit.',
+          progression:['H','Y','X','RB'], bestThrow:{X:'LOB',H:'TOUCH',Y:'TOUCH',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.9,2.8],H:[1.6,2.4],Y:[1.6,2.4],Z:[1.9,2.8],RB:[1.2,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.4,best:['Cover 1'],route:[[-20.5,14.0],[-20.5,31.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.4,best:['Cover 2','Cover 3'],route:[[-11.5,14.0],[-10.5,30.0]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.4,best:['Cover 2','Cover 3'],route:[[11.5,14.0],[10.5,30.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.4,best:['Cover 1'],route:[[20.5,14.0],[20.5,31.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[6,-2.5],[12.5,2.2]]}
+          ]},
+        { id:'2x2_levels', formation:'2x2', name:'Levels', situ:'MED',
+          tip:'Two layered in-breaking routes at 5 yds and 11 yds force the inside LBs into a vertical conflict.',
+          progression:['H','Y','Z','RB'], bestThrow:{X:'LOB',H:'BULLET',Y:'BULLET',Z:'TOUCH',RB:'BULLET'},
+          timing:{X:[1.8,2.6],H:[1.3,2.0],Y:[1.6,2.3],Z:[1.6,2.3],RB:[1.2,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.4,best:['Cover 1'],route:[[-20.5,15.0],[-20.5,29.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 2','Cover 3'],route:[[-12,5.5],[-1,5.5],[8,5.5]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[12,11.0],[1,11.0],[-8,11.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.3,best:['Cover 2'],route:[[20.5,14.0],[18,12.5]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[6.5,-2.5],[14,2.4]]}
+          ]},
+        { id:'2x2_stick', formation:'2x2', name:'Stick', situ:'SHORT',
+          tip:'Classic quick game: Stick settles at 6 yds, RB pushes flat. If the apex widens to RB, fire the Stick immediately.',
+          progression:['Y','RB','X','H'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.2,1.8],H:[1.2,1.9],Y:[1.1,1.8],Z:[1.8,2.6],RB:[1.1,1.9]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 3','Cover 4'],route:[[-20.5,6.0],[-19.5,5.2]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 0','Cover 1'],route:[[-12,3.5],[-18,4.0]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.1,best:['Cover 2','Cover 3','Cover 4'],route:[[12,6.2],[13.5,6.2]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.4,best:['Cover 1'],route:[[20.5,14.0],[20.5,27.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0','Cover 2'],route:[[7.5,-2.0],[18.0,2.5]]}
+          ]},
+        { id:'2x2_switch', formation:'2x2', name:'Switch Verticals', situ:'LONG',
+          tip:'Outside and slot switch releases off the snap to stress man coverage and force zone corners to pass off routes.',
+          progression:['Y','H','X','RB'], bestThrow:{X:'TOUCH',H:'LOB',Y:'LOB',Z:'TOUCH',RB:'BULLET'},
+          timing:{X:[1.8,2.6],H:[1.7,2.5],Y:[1.7,2.5],Z:[1.8,2.6],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.4,best:['Cover 2'],route:[[-12.0,9.0],[-11.0,24.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.4,best:['Cover 1','Cover 0'],route:[[-20.5,9.0],[-21.0,28.0]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.4,best:['Cover 1','Cover 0'],route:[[20.5,9.0],[21.0,28.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.4,best:['Cover 2'],route:[[12.0,9.0],[11.0,24.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'2x2_post_wheel', formation:'2x2', name:'Post / Wheel', situ:'LONG',
+          tip:'Post holds the safety inside so the RB wheel up the sideline or the backside slot finds huge grass downfield.',
+          progression:['Y','RB','X','H'], bestThrow:{X:'BULLET',H:'BULLET',Y:'LOB',Z:'LOB',RB:'LOB'},
+          timing:{X:[1.5,2.2],H:[1.4,2.1],Y:[2.0,2.8],Z:[1.9,2.7],RB:[1.9,2.8]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 3'],route:[[-20.5,11.0],[-18.0,9.5]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 4'],route:[[-12,9.0],[-4,10.0]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.4,best:['Cover 2','Cover 1'],route:[[12,13.5],[3,25.0],[-4,32.0]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.3,best:['Cover 3'],route:[[20.5,11.0],[16,13.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:7.1,best:['Cover 0','Cover 1'],route:[[14.0,1.0],[22.0,12.0],[22.5,24.0]]}
+          ]},
+        { id:'2x2_flood', formation:'2x2', name:'Flood', situ:'MED',
+          tip:'Roll the read right: Deep clear (Z), intermediate out (Y), and RB flat. Beat Cover 3 & Cover 2 with clean hi-lo timing.',
+          progression:['Y','Z','RB','X'], bestThrow:{X:'BULLET',H:'BULLET',Y:'TOUCH',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.5,2.2],H:[1.4,2.1],Y:[1.6,2.3],Z:[2.0,2.8],RB:[1.1,1.9]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 1'],route:[[-20.5,10.0],[-18.0,10.0]]},
+            {id:'H',num:11,label:'H',alignX:-12,z:-0.5,speed:7.2,best:['Cover 4'],route:[[-12,10.0],[-2,11.5]]},
+            {id:'Y',num:14,label:'Y',alignX:12,z:-0.5,speed:7.3,best:['Cover 3','Cover 2'],route:[[12,9.5],[22.0,10.5]]},
+            {id:'Z',num:2,label:'Z',alignX:20.5,z:0,speed:7.4,best:['Cover 2'],route:[[20.5,14.0],[20.5,29.0]]},
+            {id:'RB',num:24,label:'RB',alignX:1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[7,-2.2],[17.5,2.8]]}
+          ]},
+
+        // --- 12 x 3x1 TRIPS RIGHT SPREAD CONCEPTS ---
+        { id:'3x1_smash_ycross', formation:'3x1', name:'Smash Y-Cross', situ:'MED',
+          tip:'Trips right! Corner/hitch Smash outside with H crossing back across the middle to stretch the poached safety.',
+          progression:['Y','H','X','RB'], bestThrow:{X:'BULLET',H:'TOUCH',Y:'LOB',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.3,2.0],H:[1.8,2.5],Y:[1.9,2.7],Z:[1.2,1.9],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,6.0],[-19.5,5.0]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[9.6,10.5],[-2,15.5],[-12,18.0]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.3,best:['Cover 2','Cover 3'],route:[[15.5,11.0],[22.5,20.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.2,best:['Cover 4'],route:[[21.5,5.8],[21.5,4.8]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_curl_flat', formation:'3x1', name:'Curl / Flat', situ:'SHORT',
+          tip:'Trips floods the curl/flat conflict. Read the apex defender over #2/#3—throw opposite his drop.',
+          progression:['Y','Z','H','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.3,2.0],H:[1.1,1.8],Y:[1.4,2.1],Z:[1.4,2.1],RB:[1.1,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,10.0],[-19.0,8.8]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 2'],route:[[12.5,3.5],[21.5,4.5]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.1,best:['Cover 3','Cover 4'],route:[[15.5,11.0],[14.0,9.5]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.1,best:['Cover 3'],route:[[21.5,11.5],[20.0,10.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_slant_flat', formation:'3x1', name:'Slant / Flat', situ:'SHORT',
+          tip:'Quick trips spacing: H runs flat, Y and Z run dual slants behind the widening apex. X isolated 1-on-1 backside.',
+          progression:['Y','H','X','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.0,1.6],H:[1.0,1.6],Y:[1.0,1.6],Z:[1.0,1.6],RB:[1.0,1.8]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,3.2],[-13.5,8.2]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.1,best:['Cover 2'],route:[[12.5,3.0],[22.0,3.8]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.2,best:['Cover 3','Cover 0'],route:[[15.5,3.5],[9.5,8.5]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.2,best:['Cover 3','Cover 1'],route:[[21.5,3.5],[14.5,8.5]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_mesh', formation:'3x1', name:'Mesh', situ:'SHORT',
+          tip:'Trips Mesh creates natural picks against Man and forces zone LBs to chase underneath crossers.',
+          progression:['H','X','Y','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'TOUCH',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.4,2.2],H:[1.4,2.2],Y:[1.7,2.4],Z:[1.8,2.6],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.3,best:['Cover 0','Cover 1'],route:[[-10,6.2],[2,6.4],[12,7.0]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.3,best:['Cover 0','Cover 1','Cover 2'],route:[[1,5.2],[-10,5.5],[-18,6.2]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[15.5,11.5],[6,12.5]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 2'],route:[[21.5,14.0],[21.5,27.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_levels', formation:'3x1', name:'Levels', situ:'MED',
+          tip:'Trips Levels staggers H at 5 yds and Y at 11 yds across the middle while Z clears outside.',
+          progression:['H','Y','X','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.4,2.1],H:[1.3,2.0],Y:[1.6,2.3],Z:[2.0,2.8],RB:[1.2,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,10.5],[-18,9.5]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 2','Cover 3'],route:[[9.6,5.5],[0,5.5],[-10,5.5]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.2,best:['Cover 3','Cover 4'],route:[[15.5,11.5],[4,11.5],[-6,11.5]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 1'],route:[[21.5,14.0],[21.5,28.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_dagger', formation:'3x1', name:'Dagger', situ:'LONG',
+          tip:'Y clears the seam vertically while Z runs the deep dig behind the vacated curl/hook window.',
+          progression:['Z','Y','H','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'LOB',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.4,2.1],H:[1.3,2.0],Y:[1.9,2.7],Z:[1.8,2.5],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,10.0],[-19,8.8]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 2'],route:[[11,6.0],[16,6.2]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.4,best:['Cover 2','Cover 1'],route:[[15.5,15.0],[12,29.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.3,best:['Cover 3','Cover 4'],route:[[21.5,14.0],[8,14.0],[-2,14.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_4verts', formation:'3x1', name:'4-Verts', situ:'LONG',
+          tip:'Trips stretches Cover 2 & 3 horizontally—watch which seam the weak safety poaches and throw the open slot.',
+          progression:['H','Y','X','RB'], bestThrow:{X:'LOB',H:'TOUCH',Y:'TOUCH',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.9,2.8],H:[1.6,2.4],Y:[1.7,2.5],Z:[1.9,2.8],RB:[1.2,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.4,best:['Cover 1'],route:[[-20.5,14.0],[-20.5,31.0]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.4,best:['Cover 2','Cover 3'],route:[[9.6,14.0],[6.0,30.0]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.4,best:['Cover 2','Cover 3'],route:[[15.5,14.0],[14.0,30.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 1'],route:[[21.5,14.0],[21.5,31.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_switch', formation:'3x1', name:'Switch Verticals', situ:'LONG',
+          tip:'Y and Z switch releases on the trips side to create natural rub confusion against man and zone.',
+          progression:['Y','Z','H','X'], bestThrow:{X:'BULLET',H:'TOUCH',Y:'LOB',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.5,2.2],H:[1.5,2.2],Y:[1.8,2.6],Z:[1.8,2.6],RB:[1.2,2.1]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 1'],route:[[-20.5,10.5],[-18.0,9.5]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.3,best:['Cover 3'],route:[[9.6,11.0],[5.0,25.0]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.4,best:['Cover 2','Cover 0'],route:[[21.5,9.5],[22.0,27.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 2'],route:[[14.5,9.5],[13.5,26.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_stick', formation:'3x1', name:'Stick', situ:'SHORT',
+          tip:'Trips Stick! H runs the flat, Y settles at 6 yds, Z clears. Fast read on the apex defender.',
+          progression:['Y','H','X','RB'], bestThrow:{X:'BULLET',H:'BULLET',Y:'BULLET',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.2,1.8],H:[1.1,1.8],Y:[1.1,1.8],Z:[1.8,2.6],RB:[1.1,1.9]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,6.0],[-19.5,5.0]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 2'],route:[[12.5,3.2],[22.0,3.8]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.1,best:['Cover 3','Cover 4'],route:[[15.5,6.2],[17.0,6.2]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 1'],route:[[21.5,14.0],[21.5,27.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_post_wheel', formation:'3x1', name:'Post / Wheel', situ:'LONG',
+          tip:'Trips Post pulls the safety inside so the boundary RB wheel or backside X finds open space.',
+          progression:['Y','RB','H','X'], bestThrow:{X:'BULLET',H:'BULLET',Y:'LOB',Z:'LOB',RB:'LOB'},
+          timing:{X:[1.4,2.1],H:[1.4,2.1],Y:[2.0,2.8],Z:[1.9,2.7],RB:[1.9,2.8]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 3'],route:[[-20.5,10.0],[-19.0,8.5]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 4'],route:[[9.6,9.0],[3,10.0]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.4,best:['Cover 2','Cover 1'],route:[[15.5,14.0],[6,25.0],[-1,32.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.3,best:['Cover 3'],route:[[21.5,11.0],[17,12.5]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:7.1,best:['Cover 0','Cover 1'],route:[[-14.0,1.0],[-22.0,12.0],[-22.5,24.0]]}
+          ]},
+        { id:'3x1_stick_slotfade', formation:'3x1', name:'Stick w/ Slot Fade', situ:'MED',
+          tip:'Y runs the slot fade to pull the safety/corner deep, creating a clean stick/flat triangle for H and Z.',
+          progression:['Y','H','Z','X'], bestThrow:{X:'BULLET',H:'BULLET',Y:'LOB',Z:'BULLET',RB:'BULLET'},
+          timing:{X:[1.2,1.9],H:[1.1,1.8],Y:[1.7,2.5],Z:[1.2,1.9],RB:[1.1,2.0]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 3','Cover 4'],route:[[-20.5,6.0],[-19.5,5.0]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.1,best:['Cover 2','Cover 3'],route:[[9.6,6.2],[11.0,6.2]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.5,best:['Cover 2','Cover 1','Cover 0'],route:[[15.5,13.0],[18.5,29.0]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.2,best:['Cover 3','Cover 4'],route:[[21.5,5.5],[21.5,4.6]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]},
+        { id:'3x1_flood', formation:'3x1', name:'Flood', situ:'MED',
+          tip:'Classic Trips Flood: Z clears, Y hits the 10-yd out, H runs the flat. Beat zone defenders with hi-lo spacing.',
+          progression:['Y','Z','H','X'], bestThrow:{X:'BULLET',H:'BULLET',Y:'TOUCH',Z:'LOB',RB:'BULLET'},
+          timing:{X:[1.4,2.1],H:[1.1,1.8],Y:[1.6,2.3],Z:[2.0,2.8],RB:[1.1,1.9]},
+          receivers:[
+            {id:'X',num:1,label:'X',alignX:-20.5,z:0,speed:7.2,best:['Cover 0','Cover 1'],route:[[-20.5,9.5],[-18.0,9.5]]},
+            {id:'H',num:11,label:'H',alignX:9.6,z:-0.5,speed:7.2,best:['Cover 2'],route:[[12.5,3.2],[22.0,3.8]]},
+            {id:'Y',num:14,label:'Y',alignX:15.5,z:-0.5,speed:7.3,best:['Cover 3','Cover 4'],route:[[15.5,9.8],[23.0,10.5]]},
+            {id:'Z',num:2,label:'Z',alignX:21.5,z:0,speed:7.4,best:['Cover 2'],route:[[21.5,14.0],[21.5,29.0]]},
+            {id:'RB',num:24,label:'RB',alignX:-1.85,z:-4.8,speed:6.9,best:['Cover 0'],route:[[-6.5,-2.5],[-13.5,2.2]]}
+          ]}
+      ];
+
+      /* ============================================================
+         3. GLOBAL STATE
+         ============================================================ */
+      const state = {
+        appMode: 'LEARNING', // 'LEARNING' | 'COMPETITIVE' | 'FREEPLAY' | 'DRAWING'
+        mode: 'IDLE',        // 'IDLE' | 'PRE_SNAP' | 'LIVE' | 'CHARGING' | 'IN_AIR' | 'RESULT'
+        down: 1, distance: 10, yardLine: 32,
+        hashSpot: HASH_SPOTS[1],
+        play: null, scheme: null,
+        receivers: [], defenders: [], ol: [],
+        ball: null, racYards: 0,
+        elapsed: 0, pocketTime: MAX_POCKET_TIME,
+        camYaw: 0, panSens: 1.0,
+        draggingPan: false, panStartX: 0, panStartYaw: 0,
+        chargeRec: null, chargeTime: 0,
+        showProgression: false,
+
+        // Session & Tendency Tracking
+        playsRun: 0, completions: 0, totalPts: 0, efficientCount: 0, firstDowns: 0,
+        covStats: {},
+        timingCounts: { EARLY: 0, 'ON TIME': 0, LATE: 0 },
+
+        // Competitive 5-play series
+        compIndex: 0, compTotal: 5, compPts: 0,
+
+        // Learning Quiz (Restored 5 Questions)
+        quizStep: 0, quizCorrect: 0, quizTotal: 0, quizQuestions: [],
+
+        // Drawing Mode (Hold-to-Move + Draw + Mode Pill)
+        drawFormation: '2x2',
+        drawnRoutes: {}, drawHistory: [], activeDrawRec: null,
+        drawToolMode: 'DRAW',
+        drawHoldTimer: null, drawMovingRec: null, drawPendingRec: null, drawStartPt: null,
+        lastDesignScore: 0,
+
+        // Teach Tape Film Recording + Exact Ball Flight Line
+        tapeFrames: [], tapeRecordTimer: 0,
+        tapeStep: 0, tapeMeta: null, lastPlayCtx: null,
+        lastBallFlight: null, lastBestRecId: null
+      };
+
+      /* ============================================================
+         4. DOM REFERENCES
+         ============================================================ */
+      const canvas = document.getElementById('field-canvas');
+      const ctx = canvas.getContext('2d');
+      const psCanvas = document.getElementById('ps-combined-canvas');
+      const psCtx = psCanvas.getContext('2d');
+      const drawCanvas = document.getElementById('draw-canvas');
+      const dctx = drawCanvas.getContext('2d');
+      const replayCanvas = document.getElementById('replay-canvas');
+      const rctx = replayCanvas.getContext('2d');
+
+      const btnSnap = document.getElementById('btn-snap');
+      const btnThrowL = document.getElementById('btn-throw-away-left');
+      const btnThrowR = document.getElementById('btn-throw-away-right');
+      const chargeBanner = document.getElementById('charge-banner');
+      const pressureVig = document.getElementById('pressure-vignette');
+      const resultPop = document.getElementById('result-pop');
+      const pocketFill = document.getElementById('pocket-strip-fill');
+
+      // Populate Free Play custom play picker
+      const playPicker = document.getElementById('play-picker');
+      PLAYBOOK.forEach((p, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `${p.formation} — ${p.name}`;
+        playPicker.appendChild(opt);
+      });
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(window.innerWidth * dpr);
+        canvas.height = Math.floor(window.innerHeight * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      /* ============================================================
+         5. DEFENSIVE SCHEME GENERATOR & RARE DISGUISE (~12%)
+         ============================================================ */
+      function pickScheme(down, dist) {
+        const isLong = down >= 3 && dist >= 7;
+        const r = Math.random();
+        let name = 'Cover 3';
+        if (isLong && r < 0.22) name = 'Cover 0';
+        else if (r < 0.24) name = 'Cover 1';
+        else if (r < 0.52) name = 'Cover 2';
+        else if (r < 0.78) name = 'Cover 3';
+        else name = 'Cover 4';
+
+        const front = Math.random() < 0.5 ? '4-2' : '3-3';
+        const blitz = name === 'Cover 0';
+        const rushers = name === 'Cover 0' ? 5 : 4;
+
+        let disguise = null;
+        if (Math.random() < 0.12 && !blitz) {
+          if (name === 'Cover 3') disguise = '2H_TO_C3';
+          else if (name === 'Cover 2') disguise = '1H_TO_C2';
+        }
+        return { name, front, blitz, rushers, disguise };
+      }
+
+      /* ============================================================
+         6. BUILD 11-MAN DEFENSE (VISIBLE DL + FIELD/BOUNDARY + 3x1 SHIFT)
+         ============================================================ */
+      function build11Defenders(play, scheme, ballX, receivers) {
+        const defs = [];
+        const isTrips = play.formation === '3x1';
+        const fieldDir = ballX < -1.5 ? 1 : ballX > 1.5 ? -1 : 1;
+        const clampX = x => Math.max(-HS_HALF_W + 1.5, Math.min(HS_HALF_W - 1.5, x));
+        const add = d => {
+          d.z = Math.max(0.95, d.z); d.startZ = Math.max(0.95, d.startZ);
+          d.biteChance = d.type === 'zone' || d.type === 'deep_zone' ? 0.20 : 0;
+          d.willBite = Math.random() < d.biteChance;
+          defs.push(d);
+        };
+
+        const wrX = receivers.find(r => r.id === 'X');
+        const wrZ = receivers.find(r => r.id === 'Z');
+        const wrH = receivers.find(r => r.id === 'H');
+        const wrY = receivers.find(r => r.id === 'Y');
+        const lbShift = (isTrips ? 0.9 : 0.0) + (ballX !== 0 ? fieldDir * 1.15 : 0);
+
+        if (scheme.front === '4-2') {
+          [[-3.8, 1.0, 'DE', 92], [-1.3, 1.0, 'DT', 97], [1.3, 1.0, 'DT', 95], [3.8, 1.0, 'DE', 91]].forEach(([ox, z, role, num]) => {
+            add({ role, num, isDL: true, x: clampX(ballX + ox), z, startX: clampX(ballX + ox), startZ: z, type: 'rush', speed: 2.35, targetX: clampX(ballX + ox * 0.28), targetZ: -4.8 });
+          });
+          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.6 + lbShift), z: 5.2, startX: clampX(ballX - 1.6 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX - 1.8 + lbShift * 1.4), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 5.5 });
+          add({ role: 'WILL', num: 52, x: clampX(ballX + 1.8 + lbShift), z: 5.2, startX: clampX(ballX + 1.8 + lbShift), startZ: 5.2, type: scheme.blitz ? 'rush' : 'zone', zoneX: clampX(ballX + 3.2 + lbShift * 1.5), zoneZ: 9.8, targetX: ballX, targetZ: -4.8, speed: 5.5 });
+          const fieldSlot = fieldDir > 0 ? (wrY || wrH) : (wrH || wrY);
+          const apexX = isTrips && wrH ? (wrH.startX + (wrY ? wrY.startX : wrH.startX)) * 0.5
+            : fieldSlot ? (ballX + fieldDir * 3.8 + fieldSlot.startX) * 0.5 : ballX + fieldDir * 8.5;
+          add({ role: 'NIK', num: 28, x: clampX(apexX), z: isTrips ? 4.6 : 4.8, startX: clampX(apexX), startZ: isTrips ? 4.6 : 4.8, type: scheme.name === 'Cover 0' || scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: fieldSlot ? fieldSlot.id : 'Y', zoneX: clampX(apexX + fieldDir * 1.8), zoneZ: 7.2, speed: 6.0 });
+        } else {
+          [[-3.2, 1.0, 'DE', 94], [0, 1.0, 'NT', 99], [3.2, 1.0, 'DE', 91]].forEach(([ox, z, role, num]) => {
+            add({ role, num, isDL: true, x: clampX(ballX + ox), z, startX: clampX(ballX + ox), startZ: z, type: 'rush', speed: 2.35, targetX: clampX(ballX + ox * 0.35), targetZ: -4.8 });
+          });
+          add({ role: 'MIKE', num: 54, x: clampX(ballX - 1.2 + lbShift), z: 5.4, startX: clampX(ballX - 1.2 + lbShift), startZ: 5.4, type: 'zone', zoneX: clampX(ballX - 1.4 + lbShift * 1.5), zoneZ: 10.2, speed: 5.5 });
+          add({ role: 'EDGE', num: 58, x: clampX(ballX + fieldDir * 4.2), z: 4.2, startX: clampX(ballX + fieldDir * 4.2), startZ: 4.2, type: 'rush', targetX: clampX(ballX + fieldDir * 1.5), targetZ: -4.8, speed: 3.1 });
+          const leftApex = isTrips ? (ballX - 5.0) : (wrH ? (ballX - 3.6 + wrH.startX) * 0.5 : ballX - 8.2);
+          const rightApex = isTrips && wrH ? (wrH.startX + (wrY ? wrY.startX : wrH.startX)) * 0.5 : (wrY ? (ballX + 3.6 + wrY.startX) * 0.5 : ballX + 8.2);
+          add({ role: 'SAM', num: 56, x: clampX(leftApex), z: 4.9, startX: clampX(leftApex), startZ: 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: isTrips ? 'RB' : 'H', zoneX: clampX(leftApex - (isTrips ? 0.4 : 1.4)), zoneZ: 7.2, speed: 5.9 });
+          add({ role: 'NIK', num: 28, x: clampX(rightApex), z: isTrips ? 4.5 : 4.9, startX: clampX(rightApex), startZ: isTrips ? 4.5 : 4.9, type: scheme.name === 'Cover 1' ? 'man' : 'zone', targetId: 'Y', zoneX: clampX(rightApex + 1.5), zoneZ: 7.2, speed: 6.0 });
+        }
+
+        const cov = scheme.name;
+        const isPress = cov === 'Cover 0' || cov === 'Cover 1';
+        const cbDepth = isPress ? 1.8 : cov === 'Cover 2' ? 6.4 : 7.6;
+        const lcbX = (wrX ? wrX.startX : -HS_NUM_X) + 0.35;
+        const rcbX = (wrZ ? wrZ.startX : HS_NUM_X) - 0.35;
+
+        if (isPress) {
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'man', targetId: 'X', speed: 6.6, tell: 'MAN' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'man', targetId: 'Z', speed: 6.6, tell: 'MAN' });
+        } else if (cov === 'Cover 2') {
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'zone', zoneX: lcbX, zoneZ: 7.2, speed: 5.8, tell: 'ZONE' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'zone', zoneX: rcbX, zoneZ: 7.2, speed: 5.8, tell: 'ZONE' });
+        } else {
+          add({ role: 'CB', num: 21, x: lcbX, z: cbDepth, startX: lcbX, startZ: cbDepth, type: 'deep_zone', zoneX: lcbX, zoneZ: 30.0, speed: 6.2, tell: 'ZONE' });
+          add({ role: 'CB', num: 23, x: rcbX, z: cbDepth, startX: rcbX, startZ: cbDepth, type: 'deep_zone', zoneX: rcbX, zoneZ: 30.0, speed: 6.2, tell: 'ZONE' });
+        }
+
+        const dis = scheme.disguise;
+        const sShift = (isTrips ? 2.6 : 0.0) + (ballX !== 0 ? fieldDir * 1.4 : 0);
+        if (cov === 'Cover 2') {
+          const fsX = dis === '1H_TO_C2' ? clampX(ballX + sShift * 0.5) : clampX(ballX - 9.5 + sShift);
+          const ssX = dis === '1H_TO_C2' ? clampX(ballX + 8.5 + sShift * 0.5) : clampX(ballX + 9.5 + sShift * 0.6);
+          const ssZ = dis === '1H_TO_C2' ? 6.2 : 12.8;
+          add({ role: 'FS', num: 29, x: fsX, z: 13.0, startX: fsX, startZ: 13.0, type: 'deep_zone', zoneX: clampX(ballX - 11.2 + sShift), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: ssX, z: ssZ,  startX: ssX, startZ: ssZ,  type: 'deep_zone', zoneX: clampX(ballX + 11.2 + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+        } else if (cov === 'Cover 4') {
+          const fsX = clampX(ballX - (isTrips ? 3.8 : 8.5) + sShift * 0.4);
+          const ssX = clampX(ballX + (isTrips ? 10.5 : 8.5) + sShift * 0.4);
+          add({ role: 'FS', num: 29, x: fsX, z: 12.0, startX: fsX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX - (isTrips ? 1.5 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: ssX, z: 12.0, startX: ssX, startZ: 12.0, type: 'deep_zone', zoneX: clampX(ballX + (isTrips ? 11.2 : 9.2) + sShift * 0.4), zoneZ: 42.0, speed: 6.7, tell: 'ZONE' });
+        } else if (cov === 'Cover 3') {
+          const fsX = dis === '2H_TO_C3' ? clampX(ballX - 8.2 + sShift * 0.6) : clampX(ballX + sShift * 0.85);
+          const ssZ = dis === '2H_TO_C3' ? 12.2 : 6.2;
+          add({ role: 'FS', num: 29, x: fsX, z: 13.4, startX: fsX, startZ: 13.4, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.9), zoneZ: 44.0, speed: 6.8, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), z: ssZ, startX: clampX(ballX + (isTrips ? 10.8 : fieldDir * 8.2)), startZ: ssZ, type: 'zone', zoneX: clampX(ballX + (isTrips ? 13.2 : fieldDir * 11.2)), zoneZ: 7.4, speed: 6.1, tell: 'ZONE' });
+        } else if (cov === 'Cover 1') {
+          add({ role: 'FS', num: 29, x: clampX(ballX + sShift * 0.75), z: 13.2, startX: clampX(ballX + sShift * 0.75), startZ: 13.2, type: 'deep_zone', zoneX: clampX(ballX + sShift * 0.75), zoneZ: 44.0, speed: 6.8, tell: 'ZONE' });
+          add({ role: 'SS', num: 33, x: wrH ? wrH.startX : ballX - 8, z: 5.5, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.5, type: 'man', targetId: 'H', speed: 6.5, tell: 'MAN' });
+        } else {
+          add({ role: 'FS', num: 29, x: wrH ? wrH.startX : ballX - 8, z: 5.4, startX: wrH ? wrH.startX : ballX - 8, startZ: 5.4, type: 'man', targetId: 'H', speed: 6.5, tell: 'MAN' });
+          add({ role: 'SS', num: 33, x: wrY ? wrY.startX : ballX + 8, z: 5.4, startX: wrY ? wrY.startX : ballX + 8, startZ: 5.4, type: 'man', targetId: 'Y', speed: 6.5, tell: 'MAN' });
+        }
+        return defs.slice(0, 11);
+      }
+
+      /* ============================================================
+         7. DYNAMIC "BEST OPTION" EVALUATION (LIVE COVERAGE SEPARATION)
+         ============================================================ */
+      function getReceiverSeparation(rec, defs) {
+        let nearest = Infinity, closeCount = 0;
+        defs.forEach(d => {
+          if (d.type === 'rush') return;
+          const dist = Math.hypot(d.x - rec.x, d.z - rec.z);
+          if (dist < nearest) nearest = dist;
+          if (dist < 4.8) closeCount++;
+        });
+        return { nearest, closeCount, isDouble: closeCount >= 2 };
+      }
+
+      function computeDynamicBestReceiver(receivers, defs) {
+        let best = receivers[0], bestScore = -999;
+        receivers.forEach(r => {
+          const { nearest, isDouble } = getReceiverSeparation(r, defs);
+          const depthBonus = Math.min(8, Math.max(0, r.z * 0.45));
+          const doublePenalty = isDouble ? -10 : 0;
+          const conceptBonus = r.isBest ? 2.5 : 0;
+          const sc = nearest * 2.2 + depthBonus + conceptBonus + doublePenalty;
+          if (sc > bestScore) { bestScore = sc; best = r; }
+        });
+        return best;
+      }
+
+      /* ============================================================
+         8. BUILD PLAY ENTITIES (EXACT SPREAD ALIGNMENT)
+         ============================================================ */
+      function buildPlayEntities(customPlay, customScheme, keepReceivers) {
+        const ballX = state.hashSpot.x;
+        const clampX = x => Math.max(-HS_HALF_W + 1.4, Math.min(HS_HALF_W - 1.4, x));
+
+        if (!customPlay) {
+          let pool = PLAYBOOK;
+          if (state.distance <= 4 || state.yardLine >= 82) {
+            pool = PLAYBOOK.filter(p => p.situ === 'SHORT');
+          } else if (state.distance >= 8) {
+            pool = PLAYBOOK.filter(p => p.situ === 'LONG' || p.situ === 'MED');
+          }
+          if (!pool.length) pool = PLAYBOOK;
+          state.play = pool[Math.floor(Math.random() * pool.length)];
+        } else {
+          state.play = customPlay;
+        }
+        state.scheme = customScheme || pickScheme(state.down, state.distance);
+
+        state.ol = [-3.6, -1.8, 0, 1.8, 3.6].map((ox, i) => ({
+          label: ['LT','LG','C','RG','RT'][i],
+          x: clampX(ballX + ox), z: -0.35
+        }));
+
+        if (!keepReceivers) {
+          const ltX = ballX - 3.6, rtX = ballX + 3.6;
+          const isTrips = state.play.formation === '3x1';
+          const xAlign = clampX(-20.5), zAlign = clampX(isTrips ? 21.5 : 20.5);
+          state.receivers = state.play.receivers.map(r => {
+            let sx = clampX(r.alignX), sz = r.z;
+            if (r.id === 'RB') {
+              const side = r.alignX < 0 ? -1 : 1;
+              sx = clampX(ballX + side * 1.85);
+              sz = -4.8;
+            } else if (!isTrips && r.id === 'H') {
+              sx = (xAlign + ltX) * 0.5;
+            } else if (!isTrips && r.id === 'Y') {
+              sx = (zAlign + rtX) * 0.5;
+            } else if (isTrips && (r.id === 'H' || r.id === 'Y' || r.id === 'Z')) {
+              const step = (zAlign - rtX) / 3;
+              if (r.id === 'H') sx = rtX + step;
+              else if (r.id === 'Y') sx = rtX + step * 2;
+              else sx = zAlign;
+            }
+            return {
+              id: r.id, num: r.num, label: r.label,
+              x: sx, z: sz, startX: sx, startZ: sz, vx: 0, vz: 0,
+              route: r.route.map(pt => ({ x: clampX(pt[0]), z: pt[1] })),
+              wp: 0, speed: r.speed,
+              isBest: r.best.includes(state.scheme.name),
+              screenPos: null
+            };
+          });
+        } else {
+          state.receivers.forEach(r => { r.x = r.startX; r.z = r.startZ; r.vx = 0; r.vz = 0; r.wp = 0; });
+        }
+
+        state.defenders = build11Defenders(state.play, state.scheme, ballX, state.receivers);
+        state.ball = null; state.racYards = 0;
+        state.elapsed = 0; state.pocketTime = MAX_POCKET_TIME;
+        state.camYaw = 0; state.chargeRec = null; state.chargeTime = 0;
+        state.tapeFrames = []; state.tapeRecordTimer = 0;
+        state.lastBallFlight = null; state.lastBestRecId = null;
+        state.lastPlayCtx = {
+          play: state.play,
+          scheme: JSON.parse(JSON.stringify(state.scheme)),
+          hashSpot: state.hashSpot,
+          down: state.down, distance: state.distance, yardLine: state.yardLine
+        };
+        updateHUD();
+      }
+
+      function updateHUD() {
+        const ord = d => d === 1 ? '1st' : d === 2 ? '2nd' : d === 3 ? '3rd' : '4th';
+        document.getElementById('hud-dd').textContent = `${ord(state.down)} & ${state.distance}`;
+        const ylTxt = state.yardLine >= 50 ? `Opp ${100 - state.yardLine}` : `Own ${state.yardLine}`;
+        document.getElementById('hud-yl').textContent = ylTxt;
+        document.getElementById('hud-hash').textContent = state.hashSpot.short;
+        const compTag = document.getElementById('hud-comp-tag');
+        if (state.appMode === 'COMPETITIVE') {
+          compTag.style.display = 'inline';
+          compTag.textContent = `• ${Math.min(state.compIndex + 1, state.compTotal)}/${state.compTotal}`;
+        } else {
+          compTag.style.display = 'none';
+        }
+        updateMenuStats();
+      }
+
+      function updateMenuStats() {
+        document.getElementById('menu-plays').textContent = String(state.playsRun);
+        document.getElementById('menu-comp').textContent = `${state.completions}/${state.playsRun} comp`;
+        document.getElementById('menu-pts').textContent = String(state.totalPts);
+        const avg = state.playsRun ? (state.totalPts / state.playsRun).toFixed(1) : '0.0';
+        document.getElementById('menu-avg').textContent = `Avg: ${avg} pts`;
+        document.getElementById('menu-eff').textContent = `${state.efficientCount}/${state.playsRun}`;
+        const effPct = state.playsRun ? Math.round((state.efficientCount / state.playsRun) * 100) : 0;
+        document.getElementById('menu-eff-pct').textContent = `${effPct}%`;
+        document.getElementById('menu-fd').textContent = String(state.firstDowns);
+
+        let best = null, worst = null;
+        Object.keys(state.covStats).forEach(cov => {
+          const s = state.covStats[cov];
+          if (s.n === 0) return;
+          const a = s.pts / s.n;
+          if (!best || a > best.avg) best = { cov, avg: a };
+          if (!worst || a < worst.avg) worst = { cov, avg: a };
+        });
+        document.getElementById('menu-best-cov').textContent = best ? best.cov : '—';
+        document.getElementById('menu-best-cov-avg').textContent = best ? `Avg: ${best.avg.toFixed(1)}` : 'Avg: —';
+        document.getElementById('menu-worst-cov').textContent = worst ? worst.cov : '—';
+        document.getElementById('menu-worst-cov-avg').textContent = worst ? `Avg: ${worst.avg.toFixed(1)}` : 'Avg: —';
+
+        const tc = state.timingCounts;
+        const totT = tc.EARLY + tc['ON TIME'] + tc.LATE;
+        const pe = totT ? Math.round((tc.EARLY / totT) * 100) : 0;
+        const po = totT ? Math.round((tc['ON TIME'] / totT) * 100) : 0;
+        const pl = totT ? Math.max(0, 100 - pe - po) : 0;
+        document.getElementById('tb-early').style.width = `${pe}%`;
+        document.getElementById('tb-ontime').style.width = `${po}%`;
+        document.getElementById('tb-late').style.width = `${pl}%`;
+        document.getElementById('tl-early').textContent = `Early ${pe}%`;
+        document.getElementById('tl-ontime').textContent = `On Time ${po}%`;
+        document.getElementById('tl-late').textContent = `Late ${pl}%`;
+      }
+
+      /* ============================================================
+         9. 3D PERSPECTIVE CAMERA — STEADY, PULLED-BACK QB POV
+         ============================================================ */
+      function project3D(wx, wy, wz) {
+        const w = window.innerWidth, h = window.innerHeight;
+        const camX = state.hashSpot.x * 0.48;
+        const camY = 5.4;
+        const camZ = -13.1;
+        let dx = wx - camX, dy = wy - camY, dz = wz - camZ;
+        const cosY = Math.cos(state.camYaw), sinY = Math.sin(state.camYaw);
+        const rx = dx * cosY - dz * sinY;
+        const rz = dx * sinY + dz * cosY;
+        if (rz < 0.8) return null;
+        const fov = Math.min(w * 0.78, h * 1.12);
+        const sx = w * 0.5 + (rx / rz) * fov;
+        const sy = h * 0.48 - (dy / rz) * fov;
+        return { x: sx, y: sy, s: fov / rz, z: rz };
+      }
+
+      function render3DField() {
+        const w = window.innerWidth, h = window.innerHeight;
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.48);
+        sky.addColorStop(0, '#040812'); sky.addColorStop(0.65, '#0c1830'); sky.addColorStop(1, '#10243d');
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, w, h);
+
+        const turfGrad = ctx.createLinearGradient(0, h * 0.36, 0, h);
+        turfGrad.addColorStop(0, '#0d4f28'); turfGrad.addColorStop(0.5, '#0c4322'); turfGrad.addColorStop(1, '#072a15');
+        ctx.fillStyle = turfGrad; ctx.fillRect(0, h * 0.36, w, h * 0.64);
+
+        for (let z = -6; z <= 56; z += 5) {
+          const p1 = project3D(-HS_HALF_W, 0, z), p2 = project3D(HS_HALF_W, 0, z);
+          const p3 = project3D(HS_HALF_W, 0, z + 5), p4 = project3D(-HS_HALF_W, 0, z + 5);
+          if (!p1 || !p2 || !p3 || !p4) continue;
+          if ((Math.floor(z / 5) % 2) === 0) {
+            ctx.fillStyle = 'rgba(255,255,255,0.035)';
+            ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y); ctx.lineTo(p4.x, p4.y); ctx.closePath(); ctx.fill();
+          }
+          ctx.strokeStyle = z === 0 ? 'rgba(59,130,246,0.92)' : z === state.distance ? 'rgba(250,204,21,0.92)' : 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = (z === 0 || z === state.distance) ? 3 : 1.2;
+          ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+
+          if (z > 0 && z <= 45 && z % 10 === 0) {
+            [-HS_NUM_X, HS_NUM_X].forEach(nx => {
+              const np = project3D(nx, 0.05, z);
+              if (np) {
+                const absY = state.yardLine + z;
+                const numTxt = absY <= 50 ? absY : Math.max(10, 100 - absY);
+                ctx.fillStyle = 'rgba(255,255,255,0.28)';
+                ctx.font = `900 ${Math.max(10, Math.round(np.s * 0.72))}px sans-serif`;
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                ctx.fillText(String(numTxt), np.x, np.y);
+              }
+            });
+          }
+        }
+
+        [-HS_HALF_W, HS_HALF_W].forEach(sx => {
+          const a = project3D(sx, 0, -8), b = project3D(sx, 0, 58);
+          if (a && b) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+          }
+        });
+        for (let z = 1; z < 52; z += 1) {
+          [-HS_HASH_X, HS_HASH_X].forEach(hx => {
+            const a = project3D(hx - 0.55, 0, z), b = project3D(hx + 0.55, 0, z);
+            if (a && b) {
+              ctx.strokeStyle = 'rgba(255,255,255,0.42)'; ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+            }
+          });
+        }
+
+        if (state.showProgression && (state.mode === 'PRE_SNAP' || state.mode === 'LIVE')) {
+          state.receivers.forEach(r => {
+            const pIdx = state.play.progression.indexOf(r.id);
+            ctx.strokeStyle = pIdx >= 0 ? PROG_COLORS[pIdx] : 'rgba(255,255,255,0.35)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            const sp = project3D(r.startX, 0.1, r.startZ);
+            if (sp) ctx.moveTo(sp.x, sp.y);
+            r.route.forEach(pt => {
+              const pp = project3D(pt.x, 0.1, pt.z);
+              if (pp) ctx.lineTo(pp.x, pp.y);
+            });
+            ctx.stroke();
+          });
+        }
+
+        const entities = [];
+        state.ol.forEach(o => entities.push({ kind: 'OL', x: o.x, z: o.z, label: o.label }));
+        state.defenders.forEach(d => entities.push({ kind: 'DEF', d, x: d.x, z: d.z }));
+        state.receivers.forEach(r => entities.push({ kind: 'REC', r, x: r.x, z: r.z }));
+        entities.sort((a, b) => b.z - a.z);
+
+        entities.forEach(ent => {
+          const p = project3D(ent.x, 0, ent.z);
+          if (!p) return;
+          const rPx = Math.max(7, Math.min(28, p.s * 0.44));
+
+          if (ent.kind === 'OL') {
+            ctx.fillStyle = 'rgba(0,0,0,0.35)';
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.1, rPx * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#1d4ed8'; ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.roundRect(p.x - rPx * 0.88, p.y - rPx * 2.05, rPx * 1.76, rPx * 1.95, 6); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.arc(p.x, p.y - rPx * 2.28, rPx * 0.52, 0, Math.PI * 2); ctx.fill();
+          } else if (ent.kind === 'DEF') {
+            const d = ent.d;
+            ctx.fillStyle = 'rgba(0,0,0,0.38)';
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * (d.isDL ? 1.15 : 1.0), rPx * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+            if (state.mode === 'LIVE' && state.elapsed < 1.1 && d.tell) {
+              ctx.strokeStyle = d.tell === 'MAN' ? '#f97316' : '#38bdf8'; ctx.lineWidth = 2;
+              ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.35, rPx * 0.52, 0, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.fillStyle = d.isDL ? '#991b1b' : '#dc2626';
+            ctx.strokeStyle = d.isDL ? '#fde68a' : '#fecaca';
+            ctx.lineWidth = d.isDL ? 2.2 : 1.5;
+            const dw = d.isDL ? rPx * 1.68 : rPx * 1.44;
+            ctx.beginPath(); ctx.roundRect(p.x - dw * 0.5, p.y - rPx * 1.95, dw, rPx * 1.85, 5); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = d.isDL ? '#0f172a' : '#1f2937';
+            ctx.beginPath(); ctx.arc(p.x, p.y - rPx * 2.15, rPx * 0.5, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.font = `900 ${Math.max(8, Math.round(rPx * 0.66))}px sans-serif`;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(d.role, p.x, p.y - rPx * 1.0);
+          } else {
+            const r = ent.r;
+            r.screenPos = { x: p.x, y: p.y - rPx * 1.2, r: Math.max(22, rPx * 1.45) };
+            const isCharging = state.chargeRec && state.chargeRec.id === r.id;
+            const pIdx = state.showProgression && state.play ? state.play.progression.indexOf(r.id) : -1;
+            const accent = isCharging ? '#fbbf24' : pIdx >= 0 ? PROG_COLORS[pIdx] : '#22c55e';
+
+            ctx.fillStyle = 'rgba(0,0,0,0.38)';
+            ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.05, rPx * 0.38, 0, 0, Math.PI * 2); ctx.fill();
+            if (isCharging) {
+              ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 3;
+              ctx.beginPath(); ctx.ellipse(p.x, p.y, rPx * 1.65, rPx * 0.65, 0, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = accent; ctx.lineWidth = isCharging ? 3 : 2;
+            ctx.beginPath(); ctx.roundRect(p.x - rPx * 0.72, p.y - rPx * 1.95, rPx * 1.44, rPx * 1.85, 5); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = accent; ctx.beginPath(); ctx.arc(p.x, p.y - rPx * 2.15, rPx * 0.48, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#0f172a'; ctx.font = `900 ${Math.max(9, Math.round(rPx * 0.78))}px sans-serif`;
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(r.label, p.x, p.y - rPx * 1.0);
+          }
+        });
+
+        if (state.ball) {
+          const bp = project3D(state.ball.x, state.ball.y, state.ball.z);
+          if (bp) {
+            ctx.fillStyle = '#b45309'; ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.ellipse(bp.x, bp.y, Math.max(5, bp.s * 0.28), Math.max(3.5, bp.s * 0.18), 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          }
+        }
+      }
+
+      /* ============================================================
+         10. TIMING & 50 / 30 / 20 GRANULAR SCORING (+ CHECKDOWN CAP)
+         ============================================================ */
+      function evaluateTiming(recId, releaseTime) {
+        const win = (state.play.timing && state.play.timing[recId]) || [1.4, 2.2];
+        const [lo, hi] = win;
+        if (releaseTime < lo) {
+          const diff = lo - releaseTime;
+          return { label: 'EARLY', bonus: Math.max(18, Math.round(42 - diff * 26)), note: `${diff.toFixed(2)}s early` };
+        }
+        if (releaseTime > hi) {
+          const diff = releaseTime - hi;
+          return { label: 'LATE', bonus: Math.max(14, Math.round(40 - diff * 28)), note: `${diff.toFixed(2)}s late` };
+        }
+        return { label: 'ON TIME', bonus: 49, note: `In window (${lo.toFixed(1)}–${hi.toFixed(1)}s)` };
+      }
+
+      function compute503020Score({ rec, throwMode, sep, releaseTime, totalYds, rac, outcome, bestRecId }) {
+        const timing = evaluateTiming(rec.id, releaseTime);
+        const isBlitz = state.scheme.rushers >= 5 || state.scheme.name === 'Cover 0';
+        const isCheckdown = rec.id === 'RB';
+        const isBestNow = rec.id === bestRecId;
+        const shortOfSticks = totalYds < state.distance;
+
+        let readPts = Math.round(timing.bonus * (isBestNow ? 1.0 : 0.74));
+        let checkdownCapLabel = '';
+        if (isCheckdown && !isBlitz && !isBestNow) {
+          if (state.distance >= 8 && shortOfSticks) {
+            readPts = Math.min(12, Math.max(8, readPts - 32));
+            checkdownCapLabel = ' [Long D&D Checkdown Cap: 8–12 Read]';
+          } else if (state.distance >= 5 && shortOfSticks) {
+            readPts = Math.min(16, Math.max(10, readPts - 26));
+            checkdownCapLabel = ' [Med D&D Checkdown Cap: 10–16 Read]';
+          }
+        }
+        readPts = Math.max(8, Math.min(50, readPts));
+
+        const idealMode = (state.play.bestThrow && state.play.bestThrow[rec.id]) || 'BULLET';
+        let ballPts = throwMode === idealMode ? 22 : 12;
+        ballPts += Math.min(8, Math.round(sep * 2.2));
+        ballPts = Math.max(4, Math.min(30, ballPts));
+
+        let resPts = 0;
+        if (outcome === 'TOUCHDOWN') resPts = 20;
+        else if (outcome === 'FIRST DOWN') resPts = Math.min(20, 12 + Math.round(rac * 1.4) + Math.min(5, Math.round(totalYds * 0.25)));
+        else if (outcome === 'COMPLETE') resPts = Math.min(16, 6 + Math.round(totalYds * 0.6) + Math.round(rac * 1.0));
+        else resPts = 2;
+
+        if (isCheckdown && !isBlitz && !isBestNow && shortOfSticks) {
+          if (state.distance >= 8) resPts = Math.min(6, Math.max(2, resPts - 6));
+          else if (state.distance >= 5) resPts = Math.min(10, Math.max(4, resPts - 3));
+        }
+
+        return {
+          total: Math.max(-25, Math.min(100, readPts + ballPts + resPts)),
+          readPts, ballPts, resPts, timing,
+          checkdownCapLabel
+        };
+      }
+
+      /* ============================================================
+         11. RESULT POP & FINALIZE PLAY
+         ============================================================ */
+      function showResultPop(text, kind) {
+        resultPop.textContent = text;
+        resultPop.className = `show ${kind}`;
+        setTimeout(() => { resultPop.className = ''; }, 950);
+      }
+
+      function finalizePlay({ outcome, points, readPts, ballPts, resPts, timingLabel, timingNote, yards, rac, mode, release, reason }) {
+        state.mode = 'RESULT';
+        btnThrowL.style.display = 'none';
+        btnThrowR.style.display = 'none';
+        btnSnap.style.display = 'none';
+        chargeBanner.style.display = 'none';
+        pressureVig.className = '';
+
+        const isComp = outcome === 'COMPLETE' || outcome === 'FIRST DOWN' || outcome === 'TOUCHDOWN';
+        const isEff = outcome === 'TOUCHDOWN' || outcome === 'FIRST DOWN' || (isComp && yards >= Math.ceil(state.distance * 0.5) && state.down < 3) || outcome === 'THROW AWAY';
+
+        state.playsRun++;
+        if (isComp) state.completions++;
+        state.totalPts += points;
+        if (isEff) state.efficientCount++;
+        if (outcome === 'FIRST DOWN' || outcome === 'TOUCHDOWN') state.firstDowns++;
+
+        const cov = state.scheme.name;
+        if (!state.covStats[cov]) state.covStats[cov] = { pts: 0, n: 0 };
+        state.covStats[cov].pts += points;
+        state.covStats[cov].n++;
+
+        if (timingLabel && state.timingCounts[timingLabel] !== undefined) {
+          state.timingCounts[timingLabel]++;
+        }
+        if (state.appMode === 'COMPETITIVE') state.compPts += points;
+
+        if (isComp) showResultPop(outcome === 'TOUCHDOWN' ? 'TOUCHDOWN!' : outcome === 'FIRST DOWN' ? `FIRST DOWN! +${yards}` : `COMPLETE +${yards}`, 'good');
+        else if (outcome === 'THROW AWAY') showResultPop('SMART THROW AWAY', 'safe');
+        else showResultPop(outcome, 'bad');
+
+        if (outcome === 'TOUCHDOWN') {
+          state.down = 1; state.distance = 10; state.yardLine = 28 + Math.floor(Math.random() * 14);
+        } else if (yards >= state.distance) {
+          state.yardLine = Math.min(92, state.yardLine + yards);
+          state.down = 1; state.distance = Math.min(10, 100 - state.yardLine);
+        } else {
+          state.yardLine = Math.max(15, Math.min(95, state.yardLine + Math.max(0, yards)));
+          state.down++;
+          state.distance = Math.max(1, state.distance - Math.max(0, yards));
+          if (state.down > 4) { state.down = 1; state.distance = 10; state.yardLine = 32; }
+        }
+        state.hashSpot = HASH_SPOTS[Math.floor(Math.random() * HASH_SPOTS.length)];
+        updateHUD();
+
+        const badge = document.getElementById('res-badge');
+        badge.textContent = outcome;
+        badge.className = `badge ${isComp ? 'b-green' : outcome === 'THROW AWAY' ? 'b-cyan' : 'b-red'}`;
+        const effBadge = document.getElementById('res-eff-badge');
+        effBadge.textContent = isEff ? 'EFFICIENT PLAY' : 'INEFFICIENT';
+        effBadge.className = `badge ${isEff ? 'b-green' : 'b-amber'}`;
+        const tBadge = document.getElementById('res-timing-badge');
+        tBadge.textContent = timingLabel || '—';
+        tBadge.className = `badge ${timingLabel === 'ON TIME' ? 'b-green' : timingLabel === 'EARLY' ? 'b-cyan' : 'b-red'}`;
+
+        document.getElementById('res-points').textContent = `${points >= 0 ? '+' : ''}${points}`;
+        document.getElementById('res-points').style.color = points >= 75 ? 'var(--green)' : points >= 40 ? '#fbbf24' : 'var(--red)';
+        document.getElementById('res-subtitle').textContent = `${state.play.formation} — ${state.play.name} vs ${state.scheme.front} ${state.scheme.name}`;
+
+        document.getElementById('res-s-read').textContent = `${readPts} / 50`;
+        document.getElementById('bar-s-read').style.width = `${Math.max(0, Math.min(100, readPts * 2))}%`;
+        document.getElementById('res-s-ball').textContent = `${ballPts} / 30`;
+        document.getElementById('bar-s-ball').style.width = `${Math.max(0, Math.min(100, (ballPts / 30) * 100))}%`;
+        document.getElementById('res-s-res').textContent = `${resPts} / 20`;
+        document.getElementById('bar-s-res').style.width = `${Math.max(0, Math.min(100, resPts * 5))}%`;
+
+        document.getElementById('res-yds').textContent = `${yards >= 0 ? '+' : ''}${yards}`;
+        document.getElementById('res-rac').textContent = `+${rac}`;
+        document.getElementById('res-throw').textContent = mode || '—';
+        document.getElementById('res-time').textContent = `${(release || 0).toFixed(2)}s`;
+
+        const drawStrip = document.getElementById('res-draw-strip');
+        if (state.appMode === 'DRAWING') {
+          drawStrip.classList.add('show');
+          document.getElementById('res-design-pts').textContent = `${state.lastDesignScore} / 100`;
+          document.getElementById('res-exec-pts').textContent = `${points} / 100`;
+        } else {
+          drawStrip.classList.remove('show');
+        }
+
+        const learnStrip = document.getElementById('res-learn-strip');
+        if (state.appMode === 'LEARNING' || state.appMode === 'COMPETITIVE') {
+          learnStrip.classList.add('show');
+          const avg = state.playsRun ? (state.totalPts / state.playsRun).toFixed(1) : '0.0';
+          const ep = state.playsRun ? Math.round((state.efficientCount / state.playsRun) * 100) : 0;
+          const tc = state.timingCounts, totT = tc.EARLY + tc['ON TIME'] + tc.LATE;
+          const pe = totT ? Math.round((tc.EARLY / totT) * 100) : 0;
+          const po = totT ? Math.round((tc['ON TIME'] / totT) * 100) : 0;
+          const pl = totT ? Math.max(0, 100 - pe - po) : 0;
+          document.getElementById('res-learn-pts').textContent = `${state.totalPts} • Avg: ${avg}`;
+          document.getElementById('res-learn-eff').textContent = `${state.efficientCount}/${state.playsRun} (${ep}%)`;
+          document.getElementById('res-learn-timing').textContent = `E:${pe}% O:${po}% L:${pl}%`;
+        } else {
+          learnStrip.classList.remove('show');
+        }
+
+        document.getElementById('res-feedback').innerHTML = `<strong>Coach Note:</strong> ${reason} ${timingNote ? `(${timingNote})` : ''}`;
+        state.tapeMeta = { outcome, yards, rac, release, mode, timingLabel };
+
+        setTimeout(() => {
+          document.getElementById('modal-result').classList.add('open');
+        }, 420);
+      }
+
+      /* ============================================================
+         12. SIMULATION LOOP & v9-BALANCED CONTINUOUS INT/PBU CHECK
+         ============================================================ */
+      let lastTs = performance.now();
+      function gameLoop(ts) {
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        if (state.mode === 'LIVE' || state.mode === 'IN_AIR') {
+          updatePlaySim(dt);
+        }
+        render3DField();
+        requestAnimationFrame(gameLoop);
+      }
+
+      function updatePlaySim(dt) {
+        if (state.mode === 'LIVE') {
+          state.elapsed += dt;
+          state.pocketTime = Math.max(0, MAX_POCKET_TIME - state.elapsed);
+          const pct = (state.pocketTime / MAX_POCKET_TIME) * 100;
+          pocketFill.style.width = `${pct}%`;
+          pocketFill.style.background = state.elapsed >= 3.2 ? '#ef4444' : state.elapsed >= 2.4 ? '#f59e0b' : '#34d399';
+          pressureVig.className = state.elapsed >= 3.2 ? 'red' : state.elapsed >= 2.4 ? 'amber' : '';
+
+          if (state.pocketTime <= 0) {
+            finalizePlay({
+              outcome: 'SACK', points: -15, readPts: 0, ballPts: 0, resPts: 0,
+              timingLabel: 'LATE', timingNote: 'Held ball too long', yards: -7, rac: 0, mode: 'NONE', release: state.elapsed,
+              reason: 'Sacked (-15 pts). Next time, rip the checkdown earlier or tap the side THROW AWAY button!'
+            });
+            return;
+          }
+        }
+
+        state.tapeRecordTimer += dt;
+        if (state.tapeRecordTimer >= 0.12) {
+          state.tapeRecordTimer = 0;
+          state.tapeFrames.push({
+            t: state.elapsed,
+            recs: state.receivers.map(r => ({ id: r.id, label: r.label, x: r.x, z: r.z, isBest: r.id === state.lastBestRecId })),
+            defs: state.defenders.map(d => ({ role: d.role, isDL: d.isDL, x: d.x, z: d.z })),
+            ball: state.ball ? { x: state.ball.x, y: state.ball.y, z: state.ball.z } : null
+          });
+        }
+
+        state.receivers.forEach(r => {
+          if (r.wp >= r.route.length) { r.vx = 0; r.vz = 0; return; }
+          const tgt = r.route[r.wp], dx = tgt.x - r.x, dz = tgt.z - r.z, dist = Math.hypot(dx, dz);
+          if (dist < 0.35) r.wp++;
+          else {
+            const step = Math.min(dist, r.speed * dt);
+            r.vx = (dx / dist) * r.speed; r.vz = (dz / dist) * r.speed;
+            r.x += (dx / dist) * step; r.z += (dz / dist) * step;
+          }
+        });
+
+        const rbRec = state.receivers.find(r => r.id === 'RB');
+        state.defenders.forEach(d => {
+          let tx = d.x, tz = d.z, sp = d.speed;
+          if (state.mode === 'IN_AIR' && state.ball && d.type !== 'rush' && Math.hypot(state.ball.ex - d.x, state.ball.ez - d.z) < 12.5) {
+            tx = state.ball.ex; tz = state.ball.ez; sp = 7.1;
+          } else if (d.type === 'rush') {
+            tx = d.targetX; tz = d.targetZ;
+          } else if (d.type === 'deep_zone') {
+            let deepest = null, maxZ = 10;
+            state.receivers.forEach(r => {
+              if (Math.abs(r.x - d.zoneX) < 15.0 && r.z > maxZ) { maxZ = r.z; deepest = r; }
+            });
+            if (d.willBite && state.elapsed > 0.65 && state.elapsed < 1.35) {
+              const decoy = state.receivers.find(r => r.z >= 4.5 && r.z <= 11.5 && Math.abs(r.x - d.x) < 11);
+              if (decoy) { tx = decoy.x; tz = Math.min(d.z, decoy.z + 2.5); sp = 5.4; }
+              else { tx = d.zoneX; tz = deepest ? Math.max(d.z + 1.5, deepest.z + 2.2) : d.zoneZ; }
+            } else if (deepest) {
+              tx = deepest.x; tz = Math.max(d.z + 1.8, deepest.z + 2.4);
+            } else {
+              tx = d.zoneX; tz = Math.min(d.zoneZ, 34.0); sp = Math.min(sp, 5.4);
+            }
+          } else if (d.type === 'zone') {
+            tx = d.zoneX; tz = d.zoneZ;
+            if (d.willBite && state.elapsed > 0.5 && state.elapsed < 1.4) {
+              const decoy = state.receivers.find(r => r.z >= 2.0 && r.z <= 7.5 && Math.abs(r.x - d.x) < 9.5);
+              if (decoy) { tx = decoy.x; tz = decoy.z + 0.8; sp = 5.8; }
+            } else if (rbRec && Math.hypot(rbRec.x - d.x, rbRec.z - d.z) < 10.5 && rbRec.z > -1.5 && d.role !== 'MIKE') {
+              tx = rbRec.x; tz = rbRec.z + 1.0; sp = 6.5;
+            }
+          } else if (d.type === 'man') {
+            const rec = state.receivers.find(r => r.id === d.targetId);
+            if (rec) { tx = rec.x; tz = rec.z + 1.0; }
+          }
+          const dx = tx - d.x, dz = tz - d.z, dist = Math.hypot(dx, dz);
+          if (dist > 0.25) {
+            const step = Math.min(dist, sp * dt);
+            d.x += (dx / dist) * step; d.z += (dz / dist) * step;
+          }
+        });
+
+        // Continuous 3D flight-path INT/PBU check (v9 balance)
+        if (state.mode === 'IN_AIR' && state.ball) {
+          const b = state.ball;
+          b.t += dt;
+          const u = Math.min(1, b.t / b.dur);
+          b.x = b.sx + (b.ex - b.sx) * u;
+          b.z = b.sz + (b.ez - b.sz) * u;
+          b.y = b.sy * (1 - u) + 1.8 * u + Math.sin(u * Math.PI) * b.arc;
+
+          if (u > 0.14 && u < 0.96 && b.y <= 2.45) {
+            for (const d of state.defenders) {
+              if (d.type === 'rush') continue;
+              const dd = Math.hypot(d.x - b.x, d.z - b.z);
+              if (dd < 1.38) {
+                const isInt = dd < 0.96 && b.mode !== 'LOB';
+                state.lastBallFlight = { sx: b.sx, sz: b.sz, ex: b.x, ez: b.z, outcome: isInt ? 'INT' : 'PBU' };
+                state.ball = null;
+                finalizePlay({
+                  outcome: isInt ? 'INTERCEPTION' : 'DEFLECTED',
+                  points: isInt ? -25 : 0, readPts: 0, ballPts: 0, resPts: 0,
+                  timingLabel: 'LATE', timingNote: 'Thrown through defender lane',
+                  yards: 0, rac: 0, mode: b.mode, release: b.release,
+                  reason: isInt
+                    ? `Picked off by ${d.role} jumping the ${b.mode} pass (-25 pts). Use LOB over underneath defenders!`
+                    : `Pass deflected by ${d.role} in the throwing lane.`
+                });
+                return;
+              }
+            }
+          }
+
+          if (u >= 1) {
+            const target = b.rec;
+            const sepInfo = getReceiverSeparation(target, state.defenders);
+            let nearest = sepInfo.nearest, nearDef = null;
+            state.defenders.forEach(d => {
+              if (d.type === 'rush') return;
+              const dd = Math.hypot(d.x - target.x, d.z - target.z);
+              if (dd <= nearest + 0.01) { nearDef = d; }
+            });
+            const win = (state.play.timing && state.play.timing[target.id]) || [1.4, 2.2];
+            const isVeryLate = b.release > win[1] + 0.45;
+            const catchDist = Math.hypot(b.ex - target.x, b.ez - target.z);
+
+            state.lastBallFlight = { sx: b.sx, sz: b.sz, ex: b.ex, ez: b.ez, outcome: 'LANDED' };
+            state.ball = null;
+
+            // v9-calibrated INT / PBU rules: very late or double-covered throws get picked!
+            if (sepInfo.isDouble && nearest < 2.2) {
+              state.lastBallFlight.outcome = 'INT';
+              finalizePlay({
+                outcome: 'INTERCEPTION', points: -25, readPts: 0, ballPts: 0, resPts: 0,
+                timingLabel: 'LATE', timingNote: 'Forced into double coverage',
+                yards: 0, rac: 0, mode: b.mode, release: b.release,
+                reason: `Forced into double coverage around ${target.label} — intercepted by ${nearDef ? nearDef.role : 'DB'} (-25 pts)!`
+              });
+              return;
+            }
+            if ((nearest < 1.55 && (b.mode !== 'LOB' || target.z >= 20)) || (isVeryLate && nearest < 2.4)) {
+              const isInt = nearest < 1.15 || isVeryLate;
+              state.lastBallFlight.outcome = isInt ? 'INT' : 'PBU';
+              finalizePlay({
+                outcome: isInt ? 'INTERCEPTION' : 'DEFLECTED',
+                points: isInt ? -25 : 0, readPts: 0, ballPts: 0, resPts: 0,
+                timingLabel: 'LATE', timingNote: isVeryLate ? 'Very late throw' : 'Contested window',
+                yards: 0, rac: 0, mode: b.mode, release: b.release,
+                reason: isInt
+                  ? `Late/contested throw picked off by ${nearDef ? nearDef.role : 'DB'} (-25 pts).`
+                  : `Broken up by ${nearDef ? nearDef.role : 'DB'} at the catch point.`
+              });
+              return;
+            }
+            if (catchDist > 3.2) {
+              state.lastBallFlight.outcome = 'INC';
+              finalizePlay({
+                outcome: 'INCOMPLETE', points: 0, readPts: 0, ballPts: 0, resPts: 0,
+                timingLabel: 'LATE', timingNote: 'Missed target', yards: 0, rac: 0, mode: b.mode, release: b.release,
+                reason: `Pass sailed past ${target.label}.`
+              });
+              return;
+            }
+
+            // STRICT GOAL-LINE TOUCHDOWN MATH (no fake 5/8-yard TDs!)
+            const rac = Math.max(0, Math.min(14, Math.round((nearest - 1.2) * 1.25)));
+            const totalYds = Math.max(0, Math.round(target.z) + rac);
+            const td = (state.yardLine + totalYds) >= 100;
+            const outcome = td ? 'TOUCHDOWN' : (totalYds >= state.distance ? 'FIRST DOWN' : 'COMPLETE');
+            state.lastBallFlight.outcome = td ? 'TD' : 'COMP';
+
+            const sc = compute503020Score({
+              rec: target, throwMode: b.mode, sep: nearest, releaseTime: b.release,
+              totalYds, rac, outcome, bestRecId: state.lastBestRecId
+            });
+            finalizePlay({
+              outcome, points: sc.total, readPts: sc.readPts, ballPts: sc.ballPts, resPts: sc.resPts,
+              timingLabel: sc.timing.label, timingNote: sc.timing.note,
+              yards: totalYds, rac, mode: b.mode, release: b.release,
+              reason: `${outcome}: ${b.mode} to ${target.label} (${nearest.toFixed(1)} yds sep, +${rac} YAC).${sc.checkdownCapLabel}`
+            });
+          }
+        }
+      }
+
+      /* ============================================================
+         13. INPUT CONTROLS (PAN, ARROW KEYS, HOLD-TO-CHARGE, THROW AWAY)
+         ============================================================ */
+      function releaseThrow(rec, chargeSec) {
+        const mode = chargeSec < 0.28 ? 'LOB' : chargeSec < 0.58 ? 'TOUCH' : 'BULLET';
+        const speed = mode === 'LOB' ? 17.5 : mode === 'TOUCH' ? 23.0 : 30.5;
+        const arc = mode === 'LOB' ? 6.4 : mode === 'TOUCH' ? 3.5 : 1.3;
+        const dist = Math.hypot(rec.x - state.hashSpot.x, rec.z + 4.8);
+        const dur = Math.max(0.28, dist / speed);
+        const leadX = rec.x + rec.vx * dur * 0.65;
+        const leadZ = rec.z + rec.vz * dur * 0.65;
+
+        // Lock in the dynamic "Best Option" against live coverage at throw time
+        const bestRec = computeDynamicBestReceiver(state.receivers, state.defenders);
+        state.lastBestRecId = bestRec ? bestRec.id : rec.id;
+
+        state.ball = {
+          sx: state.hashSpot.x, sy: 2.1, sz: -4.8,
+          ex: leadX, ez: leadZ,
+          x: state.hashSpot.x, y: 2.1, z: -4.8,
+          t: 0, dur, arc, mode, rec, release: state.elapsed
+        };
+        state.lastBallFlight = { sx: state.hashSpot.x, sz: -4.8, ex: leadX, ez: leadZ, outcome: 'AIR' };
+        state.mode = 'IN_AIR';
+        btnThrowL.style.display = 'none';
+        btnThrowR.style.display = 'none';
+        chargeBanner.style.display = 'none';
+      }
+
+      canvas.addEventListener('pointerdown', e => {
+        if (state.mode !== 'LIVE' && state.mode !== 'PRE_SNAP') return;
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left, py = e.clientY - rect.top;
+
+        if (state.mode === 'LIVE') {
+          let hit = null, best = Infinity;
+          state.receivers.forEach(r => {
+            if (!r.screenPos) return;
+            const d = Math.hypot(px - r.screenPos.x, py - r.screenPos.y);
+            if (d < r.screenPos.r + 14 && d < best) { best = d; hit = r; }
+          });
+          if (hit) {
+            state.chargeRec = hit; state.chargeTime = 0; state.mode = 'CHARGING';
+            chargeBanner.style.display = 'block';
+            chargeBanner.textContent = `CHARGING ${hit.label}: LOB`;
+            state._chargeInt = setInterval(() => {
+              state.chargeTime += 0.04;
+              const lbl = state.chargeTime < 0.28 ? 'LOB (Over LB)' : state.chargeTime < 0.58 ? 'TOUCH (Window)' : 'BULLET (Laser)';
+              chargeBanner.textContent = `CHARGING ${hit.label}: ${lbl}`;
+            }, 40);
+            return;
+          }
+        }
+        state.draggingPan = true; state.panStartX = px; state.panStartYaw = state.camYaw;
+      });
+      canvas.addEventListener('pointermove', e => {
+        if (!state.draggingPan) return;
+        const rect = canvas.getBoundingClientRect();
+        const dx = (e.clientX - rect.left) - state.panStartX;
+        state.camYaw = Math.max(-0.82, Math.min(0.82, state.panStartYaw + dx * 0.0034 * state.panSens));
+      });
+      window.addEventListener('pointerup', () => {
+        state.draggingPan = false;
+        if (state.mode === 'CHARGING' && state.chargeRec) {
+          clearInterval(state._chargeInt);
+          const rec = state.chargeRec, ct = state.chargeTime;
+          state.chargeRec = null;
+          releaseThrow(rec, ct);
+        }
+      });
+      window.addEventListener('keydown', e => {
+        if (state.mode !== 'PRE_SNAP' && state.mode !== 'LIVE') return;
+        if (e.key === 'ArrowLeft') state.camYaw = Math.max(-0.82, state.camYaw - 0.12 * state.panSens);
+        else if (e.key === 'ArrowRight') state.camYaw = Math.min(0.82, state.camYaw + 0.12 * state.panSens);
+      });
+
+      function doThrowAway() {
+        if (state.mode !== 'LIVE' && state.mode !== 'CHARGING') return;
+        clearInterval(state._chargeInt);
+        state.chargeRec = null;
+        finalizePlay({
+          outcome: 'THROW AWAY', points: 38, readPts: 24, ballPts: 14, resPts: 0,
+          timingLabel: 'ON TIME', timingNote: 'Protected the football',
+          yards: 0, rac: 0, mode: 'AWAY', release: state.elapsed,
+          reason: 'Smart throw-away (+38 pts). Saved the offense from a -15 sack or -25 INT!'
+        });
+      }
+      btnThrowL.addEventListener('click', doThrowAway);
+      btnThrowR.addEventListener('click', doThrowAway);
+
+      btnSnap.addEventListener('click', () => {
+        state.mode = 'LIVE';
+        btnSnap.style.display = 'none';
+        btnThrowL.style.display = 'flex';
+        btnThrowR.style.display = 'flex';
+        document.getElementById('bottom-hint').textContent = 'Hold any WR/RB to freeze & charge throw • Side bars = Throw Away';
+      });
+
+      /* ============================================================
+         14. 2D COMBINED SCOUTING CARD + RESTORED 5-QUESTION QUIZ
+         ============================================================ */
+      function renderCombinedCard() {
+        const w = psCanvas.width, h = psCanvas.height;
+        psCtx.fillStyle = '#0c351d'; psCtx.fillRect(0, 0, w, h);
+        const mx = x => ((x + HS_HALF_W) / HS_FIELD_W) * w;
+        const mz = z => h * 0.78 - (z / 40) * h * 0.72;
+
+        for (let z = -5; z <= 35; z += 5) {
+          psCtx.strokeStyle = z === 0 ? '#3b82f6' : z === state.distance ? '#facc15' : 'rgba(255,255,255,0.2)';
+          psCtx.lineWidth = (z === 0 || z === state.distance) ? 2.5 : 1;
+          psCtx.beginPath(); psCtx.moveTo(0, mz(z)); psCtx.lineTo(w, mz(z)); psCtx.stroke();
+        }
+        [-HS_HASH_X, HS_HASH_X].forEach(hx => {
+          psCtx.strokeStyle = 'rgba(255,255,255,0.45)'; psCtx.setLineDash([4, 6]);
+          psCtx.beginPath(); psCtx.moveTo(mx(hx), 0); psCtx.lineTo(mx(hx), h); psCtx.stroke(); psCtx.setLineDash([]);
+        });
+
+        state.receivers.forEach(r => {
+          const pIdx = state.showProgression ? state.play.progression.indexOf(r.id) : -1;
+          psCtx.strokeStyle = pIdx >= 0 ? PROG_COLORS[pIdx] : '#fbbf24';
+          psCtx.lineWidth = 2.6;
+          psCtx.beginPath(); psCtx.moveTo(mx(r.startX), mz(r.startZ));
+          r.route.forEach(pt => psCtx.lineTo(mx(pt.x), mz(pt.z)));
+          psCtx.stroke();
+        });
+
+        state.ol.forEach(o => {
+          psCtx.fillStyle = '#2563eb'; psCtx.beginPath(); psCtx.arc(mx(o.x), mz(o.z), 6, 0, Math.PI * 2); psCtx.fill();
+        });
+
+        state.receivers.forEach(r => {
+          psCtx.fillStyle = '#ffffff'; psCtx.strokeStyle = '#0284c7'; psCtx.lineWidth = 2;
+          psCtx.beginPath(); psCtx.arc(mx(r.startX), mz(r.startZ), 8.5, 0, Math.PI * 2); psCtx.fill(); psCtx.stroke();
+          psCtx.fillStyle = '#0f172a'; psCtx.font = 'bold 8.5px sans-serif'; psCtx.textAlign = 'center'; psCtx.textBaseline = 'middle';
+          psCtx.fillText(r.label, mx(r.startX), mz(r.startZ));
+        });
+
+        state.defenders.forEach(d => {
+          psCtx.fillStyle = d.isDL ? '#991b1b' : '#ef4444';
+          psCtx.strokeStyle = d.isDL ? '#fde68a' : '#fecaca';
+          psCtx.lineWidth = d.isDL ? 2.2 : 1.6;
+          psCtx.beginPath(); psCtx.arc(mx(d.x), mz(d.z), d.isDL ? 8.2 : 7.5, 0, Math.PI * 2); psCtx.fill(); psCtx.stroke();
+          psCtx.fillStyle = '#fff'; psCtx.font = 'bold 6.8px sans-serif'; psCtx.textAlign = 'center'; psCtx.textBaseline = 'middle';
+          psCtx.fillText(d.role, mx(d.x), mz(d.z));
+        });
+
+        document.getElementById('ps-badge-dd').textContent = `${state.down}${state.down===1?'st':state.down===2?'nd':state.down===3?'rd':'th'} & ${state.distance} • ${state.yardLine>=50?'Opp '+(100-state.yardLine):'Own '+state.yardLine}`;
+        document.getElementById('ps-badge-hash').textContent = state.hashSpot.label;
+        document.getElementById('ps-badge-def').textContent = `${state.scheme.front} Light Box • 11 Def • ${state.scheme.rushers} Rush`;
+        document.getElementById('ps-play-title').textContent = `${state.play.formation} — ${state.play.name}`;
+        document.getElementById('ps-tip-box').innerHTML = `<strong>Read Key:</strong> ${state.play.tip}`;
+      }
+
+      // Restored Original 5-Question Learning Flow
+      function buildLearningQuiz() {
+        const boxCount = state.scheme.front === '4-2' ? '6-man box (4 DL + 2 LB)' : '5-man box (3 DL + 2 LB)';
+        const isTwoHigh = state.scheme.name === 'Cover 2' || state.scheme.name === 'Cover 4';
+        const shellLabel = isTwoHigh ? '2-High Safety Shell' : state.scheme.name === 'Cover 0' ? '0-High / Zero Shell' : '1-High Middle-Closed Shell';
+        const covFam = (state.scheme.name === 'Cover 0' || state.scheme.name === 'Cover 1') ? 'Man Coverage (Cover 0/1)' : 'Zone Coverage (Cover 2/3/4)';
+        const keyDef = state.defenders.find(d => d.role === 'NIK') ? 'Nickel / Apex Defender' : 'Field Safety / Overhang';
+        const bestRec = state.receivers.find(r => r.isBest) || state.receivers[0];
+
+        return [
+          {
+            q: '1. What is the pre-snap Box Count?',
+            opts: [boxCount, '8-man stacked box', '4-man prevent box'],
+            ans: 0,
+            exp: `The defense shows a ${boxCount} respecting your spread formation.`
+          },
+          {
+            q: '2. What is the Safety Shell pre-snap?',
+            opts: [shellLabel, isTwoHigh ? '0-High / Zero Shell' : '2-High Safety Shell', '3-Deep Prevent'],
+            ans: 0,
+            exp: `Safety alignment shows a ${shellLabel} pre-snap.`
+          },
+          {
+            q: '3. Which Coverage Family does this look suggest?',
+            opts: [covFam, covFam.startsWith('Man') ? 'Zone Coverage (Cover 2/3/4)' : 'Man Coverage (Cover 0/1)', 'Goal-Line Engage Eight'],
+            ans: 0,
+            exp: `Based on CB cushion and leverage, this points toward ${state.scheme.name}.`
+          },
+          {
+            q: '4. Who is your Key / Conflict Defender to read after the snap?',
+            opts: [keyDef, 'Nose Tackle (NT)', 'Backside Defensive End'],
+            ans: 0,
+            exp: `Key the ${keyDef}—his drop or widen tells you which receiver is open.`
+          },
+          {
+            q: `5. Against ${state.scheme.name} on ${state.play.name}, who is the Ideal Target?`,
+            opts: [bestRec.label, 'RB Checkdown immediately', 'Throw away pre-snap'],
+            ans: 0,
+            exp: `${bestRec.label} attacks the primary leverage window on ${state.play.name} vs ${state.scheme.name}.`
+          }
+        ];
+      }
+
+      function renderQuizStep() {
+        const qs = state.quizQuestions;
+        const s = state.quizStep;
+        const item = qs[s];
+        if (!item) return;
+
+        document.getElementById('quiz-dots').innerHTML = qs.map((_, i) => `<div class="tut-dot ${i === s ? 'active' : i < s ? 'done' : ''}"></div>`).join('');
+        document.getElementById('quiz-step-badge').textContent = `Question ${s + 1} of ${qs.length}`;
+        document.getElementById('quiz-score-tag').textContent = `Score: ${state.quizCorrect}/${state.quizTotal}`;
+        document.getElementById('quiz-question').textContent = item.q;
+        document.getElementById('quiz-feedback').style.display = 'none';
+        document.getElementById('quiz-next-btn').style.display = 'none';
+
+        const optsWrap = document.getElementById('quiz-options');
+        optsWrap.innerHTML = '';
+        item.opts.forEach((txt, idx) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'quiz-opt'; b.textContent = txt;
+          b.addEventListener('click', () => {
+            if (optsWrap.dataset.locked === '1') return;
+            optsWrap.dataset.locked = '1';
+            state.quizTotal++;
+            const ok = idx === item.ans;
+            if (ok) state.quizCorrect++;
+            b.classList.add(ok ? 'correct' : 'wrong');
+            if (!ok) optsWrap.children[item.ans].classList.add('correct');
+            document.getElementById('quiz-score-tag').textContent = `Score: ${state.quizCorrect}/${state.quizTotal}`;
+            const fb = document.getElementById('quiz-feedback');
+            fb.style.display = 'block';
+            fb.style.borderLeftColor = ok ? 'var(--green)' : 'var(--red)';
+            fb.innerHTML = `<strong>${ok ? 'Correct!' : 'Not quite:'}</strong> ${item.exp}`;
+            const nb = document.getElementById('quiz-next-btn');
+            nb.style.display = s < qs.length - 1 ? 'block' : 'none';
+          });
+          optsWrap.appendChild(b);
+        });
+        optsWrap.dataset.locked = '0';
+      }
+      document.getElementById('quiz-next-btn').addEventListener('click', () => {
+        if (state.quizStep < state.quizQuestions.length - 1) {
+          state.quizStep++;
+          renderQuizStep();
+        }
+      });
+
+      /* ============================================================
+         15. DRAWING MODE (CLICK-AND-HOLD TO MOVE + DRAG TO DRAW)
+         ============================================================ */
+      const dw = drawCanvas.width, dh = drawCanvas.height;
+      const dmx = x => ((x + HS_HALF_W) / HS_FIELD_W) * dw;
+      const dmz = z => dh * 0.78 - (z / 40) * dh * 0.72;
+      const dinvX = px => Math.max(-HS_HALF_W + 1.5, Math.min(HS_HALF_W - 1.5, (px / dw) * HS_FIELD_W - HS_HALF_W));
+      const dinvZ = py => Math.max(-6, Math.min(36, ((dh * 0.78 - py) / (dh * 0.72)) * 40));
+
+      function renderDrawCanvas() {
+        dctx.fillStyle = '#0c351d'; dctx.fillRect(0, 0, dw, dh);
+        for (let z = -5; z <= 35; z += 5) {
+          dctx.strokeStyle = z === 0 ? '#3b82f6' : z === state.distance ? '#facc15' : 'rgba(255,255,255,0.2)';
+          dctx.lineWidth = (z === 0 || z === state.distance) ? 2.5 : 1;
+          dctx.beginPath(); dctx.moveTo(0, dmz(z)); dctx.lineTo(dw, dmz(z)); dctx.stroke();
+        }
+        Object.keys(state.drawnRoutes).forEach(id => {
+          const pts = state.drawnRoutes[id];
+          if (!pts || pts.length < 2) return;
+          dctx.strokeStyle = '#a78bfa'; dctx.lineWidth = 3.2; dctx.lineCap = 'round'; dctx.lineJoin = 'round';
+          dctx.beginPath(); dctx.moveTo(dmx(pts[0].x), dmz(pts[0].z));
+          for (let i = 1; i < pts.length; i++) dctx.lineTo(dmx(pts[i].x), dmz(pts[i].z));
+          dctx.stroke();
+        });
+        state.ol.forEach(o => { dctx.fillStyle = '#2563eb'; dctx.beginPath(); dctx.arc(dmx(o.x), dmz(o.z), 6, 0, Math.PI * 2); dctx.fill(); });
+        state.defenders.forEach(d => {
+          dctx.fillStyle = d.isDL ? '#991b1b' : '#ef4444';
+          dctx.strokeStyle = d.isDL ? '#fde68a' : '#fecaca';
+          dctx.lineWidth = d.isDL ? 2.2 : 1.6;
+          dctx.beginPath(); dctx.arc(dmx(d.x), dmz(d.z), d.isDL ? 8.8 : 8.2, 0, Math.PI * 2); dctx.fill(); dctx.stroke();
+          dctx.fillStyle = '#fff'; dctx.font = 'bold 7.2px sans-serif'; dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+          dctx.fillText(d.role, dmx(d.x), dmz(d.z));
+        });
+        state.receivers.forEach(r => {
+          const drawn = state.drawnRoutes[r.id] && state.drawnRoutes[r.id].length > 1;
+          const isMoving = state.drawMovingRec && state.drawMovingRec.id === r.id;
+          if (isMoving) {
+            dctx.save(); dctx.strokeStyle = '#c4b5fd'; dctx.shadowColor = '#a78bfa'; dctx.shadowBlur = 14; dctx.lineWidth = 3.5;
+            dctx.beginPath(); dctx.arc(dmx(r.startX), dmz(r.startZ), 15, 0, Math.PI * 2); dctx.stroke(); dctx.restore();
+          }
+          dctx.fillStyle = isMoving ? '#ede9fe' : drawn ? '#dcfce7' : '#ffffff';
+          dctx.strokeStyle = isMoving ? '#7c3aed' : drawn ? '#22c55e' : '#0284c7'; dctx.lineWidth = isMoving ? 3 : 2.2;
+          dctx.beginPath(); dctx.arc(dmx(r.startX), dmz(r.startZ), isMoving ? 12.5 : 10, 0, Math.PI * 2); dctx.fill(); dctx.stroke();
+          dctx.fillStyle = '#0f172a'; dctx.font = 'bold 9px sans-serif'; dctx.textAlign = 'center'; dctx.textBaseline = 'middle';
+          dctx.fillText(r.label, dmx(r.startX), dmz(r.startZ));
+        });
+
+        const chips = document.getElementById('draw-wr-chips');
+        chips.innerHTML = '';
+        state.receivers.forEach(r => {
+          const drawn = state.drawnRoutes[r.id] && state.drawnRoutes[r.id].length > 1;
+          const el = document.createElement('span');
+          el.className = `wr-chip ${drawn ? 'drawn' : ''}`;
+          el.textContent = r.label;
+          chips.appendChild(el);
+        });
+      }
+
+      function getDrawPointerPos(e) {
+        const rect = drawCanvas.getBoundingClientRect();
+        return { x: (e.clientX - rect.left) * (dw / rect.width), y: (e.clientY - rect.top) * (dh / rect.height) };
+      }
+      drawCanvas.addEventListener('pointerdown', e => {
+        const p = getDrawPointerPos(e);
+        let hit = null, best = Infinity;
+        state.receivers.forEach(r => {
+          const d = Math.hypot(p.x - dmx(r.startX), p.y - dmz(r.startZ));
+          if (d < 28 && d < best) { best = d; hit = r; }
+        });
+        if (!hit) return;
+        drawCanvas.setPointerCapture(e.pointerId);
+        state.drawStartPt = p;
+        clearTimeout(state.drawHoldTimer);
+        if (state.drawToolMode === 'MOVE') {
+          state.drawMovingRec = hit; delete state.drawnRoutes[hit.id]; renderDrawCanvas(); return;
+        }
+        state.drawPendingRec = hit;
+        state.drawHoldTimer = setTimeout(() => {
+          if (state.drawPendingRec && state.drawPendingRec.id === hit.id) {
+            state.drawMovingRec = hit; state.drawPendingRec = null; state.activeDrawRec = null;
+            delete state.drawnRoutes[hit.id]; renderDrawCanvas();
+          }
+        }, 300);
+      });
+      drawCanvas.addEventListener('pointermove', e => {
+        const p = getDrawPointerPos(e);
+        if (state.drawMovingRec) {
+          state.drawMovingRec.startX = dinvX(p.x); state.drawMovingRec.startZ = dinvZ(p.y);
+          state.drawMovingRec.x = state.drawMovingRec.startX; state.drawMovingRec.z = state.drawMovingRec.startZ;
+          renderDrawCanvas(); return;
+        }
+        if (state.drawPendingRec && state.drawStartPt && Math.hypot(p.x - state.drawStartPt.x, p.y - state.drawStartPt.y) > 8) {
+          clearTimeout(state.drawHoldTimer);
+          state.activeDrawRec = state.drawPendingRec; state.drawPendingRec = null;
+          state.drawnRoutes[state.activeDrawRec.id] = [{ x: state.activeDrawRec.startX, z: state.activeDrawRec.startZ }];
+          state.drawHistory.push(state.activeDrawRec.id);
+        }
+        if (!state.activeDrawRec) return;
+        const wx = dinvX(p.x), wz = dinvZ(p.y);
+        const arr = state.drawnRoutes[state.activeDrawRec.id];
+        const prev = arr[arr.length - 1];
+        if (Math.hypot(wx - prev.x, wz - prev.z) >= 1.15) { arr.push({ x: wx, z: wz }); renderDrawCanvas(); }
+      });
+      drawCanvas.addEventListener('pointerup', () => {
+        clearTimeout(state.drawHoldTimer);
+        state.activeDrawRec = null; state.drawPendingRec = null; state.drawMovingRec = null; state.drawStartPt = null;
+        renderDrawCanvas();
+      });
+
+      document.getElementById('btn-draw-mode-toggle').addEventListener('click', () => {
+        state.drawToolMode = state.drawToolMode === 'DRAW' ? 'MOVE' : 'DRAW';
+        document.getElementById('btn-draw-mode-toggle').textContent = state.drawToolMode === 'DRAW' ? 'Mode: Draw' : 'Mode: Move';
+      });
+      document.getElementById('btn-draw-undo').addEventListener('click', () => {
+        const last = state.drawHistory.pop();
+        if (last) delete state.drawnRoutes[last];
+        renderDrawCanvas();
+      });
+      document.getElementById('btn-draw-clear').addEventListener('click', () => {
+        state.drawnRoutes = {}; state.drawHistory = []; renderDrawCanvas();
+      });
+      document.getElementById('btn-draw-toggle-form').addEventListener('click', () => {
+        state.drawFormation = state.drawFormation === '2x2' ? '3x1' : '2x2';
+        document.getElementById('btn-draw-toggle-form').textContent = `Set: ${state.drawFormation}`;
+        const p = PLAYBOOK.find(x => x.formation === state.drawFormation);
+        state.drawnRoutes = {}; state.drawHistory = [];
+        buildPlayEntities(p, state.scheme, false);
+        renderDrawCanvas();
+      });
+      document.getElementById('btn-draw-run').addEventListener('click', () => {
+        const drawnCount = Object.keys(state.drawnRoutes).length;
+        state.lastDesignScore = Math.min(100, 55 + drawnCount * 9);
+        state.receivers.forEach(r => {
+          const pts = state.drawnRoutes[r.id];
+          if (pts && pts.length >= 2) r.route = pts.slice(1).map(pt => ({ x: pt.x, z: pt.z }));
+        });
+        document.getElementById('modal-draw').classList.remove('open');
+        state.mode = 'PRE_SNAP';
+        btnSnap.style.display = 'block';
+        document.getElementById('bottom-hint').textContent = 'Custom play loaded! Tap SNAP BALL below the center.';
+      });
+      document.getElementById('btn-draw-home').addEventListener('click', returnToStart);
+
+      /* ============================================================
+         16. 5-STEP TEACH TAPE REPLAY (+ DASHED BALL-FLIGHT LINE)
+         ============================================================ */
+      const TT_STEPS = [
+        { kicker: 'Step 1 of 5', title: 'Before the snap', body: 'Check the high-school field/boundary overhang alignment, down linemen, and safety depth.' },
+        { kicker: 'Step 2 of 5', title: 'At the snap', body: 'Watch the corners for man hip-turn vs. zone pedal tells, and confirm any late safety disguise.' },
+        { kicker: 'Step 3 of 5', title: 'The throw', body: 'Look at the dashed ball-flight line from release point to see the exact lane you threw into.' },
+        { kicker: 'Step 4 of 5', title: 'Result', body: 'See defender pursuit, ball landing point, and final yards/YAC.' },
+        { kicker: 'Step 5 of 5 — Best Option', title: 'Best Option ("Who & When")', body: 'The pulsing green ring highlights the most open receiver based on LIVE coverage separation.' }
+      ];
+
+      function renderTeachTape() {
+        const s = state.tapeStep;
+        const info = TT_STEPS[s];
+        document.getElementById('tt-kicker').textContent = info.kicker;
+        document.getElementById('tt-title').textContent = info.title;
+        document.getElementById('tt-body').textContent = info.body;
+        document.getElementById('tt-prev').disabled = s === 0;
+        document.getElementById('tt-next').textContent = s === 4 ? 'Done' : 'Next →';
+
+        const rw = replayCanvas.width, rh = replayCanvas.height;
+        rctx.fillStyle = '#0c351d'; rctx.fillRect(0, 0, rw, rh);
+        const mx = x => ((x + HS_HALF_W) / HS_FIELD_W) * rw;
+        const mz = z => rh * 0.80 - (z / 40) * rh * 0.74;
+
+        for (let z = -5; z <= 35; z += 5) {
+          rctx.strokeStyle = z === 0 ? '#3b82f6' : 'rgba(255,255,255,0.18)';
+          rctx.beginPath(); rctx.moveTo(0, mz(z)); rctx.lineTo(rw, mz(z)); rctx.stroke();
+        }
+
+        // Dashed Ball-Flight Trajectory Line (visible on steps 2, 3, 4)
+        if (s >= 2 && state.lastBallFlight) {
+          const bf = state.lastBallFlight;
+          const color = bf.outcome === 'INT' ? '#ef4444' : bf.outcome === 'PBU' ? '#f59e0b' : '#22d3ee';
+          rctx.save();
+          rctx.strokeStyle = color;
+          rctx.lineWidth = 3;
+          rctx.setLineDash([7, 6]);
+          rctx.beginPath();
+          rctx.moveTo(mx(bf.sx), mz(bf.sz));
+          rctx.lineTo(mx(bf.ex), mz(bf.ez));
+          rctx.stroke();
+          rctx.setLineDash([]);
+          rctx.fillStyle = color;
+          rctx.beginPath(); rctx.arc(mx(bf.ex), mz(bf.ez), 6, 0, Math.PI * 2); rctx.fill();
+          rctx.restore();
+        }
+
+        const frames = state.tapeFrames;
+        const fIdx = frames.length ? Math.min(frames.length - 1, Math.floor((s / 4) * (frames.length - 1))) : -1;
+        const frame = fIdx >= 0 ? frames[fIdx] : null;
+        if (!frame) return;
+
+        frame.defs.forEach(d => {
+          rctx.fillStyle = d.isDL ? '#991b1b' : '#ef4444';
+          rctx.beginPath(); rctx.arc(mx(d.x), mz(d.z), d.isDL ? 8.6 : 8, 0, Math.PI * 2); rctx.fill();
+          rctx.fillStyle = '#fff'; rctx.font = 'bold 7px sans-serif'; rctx.textAlign = 'center'; rctx.textBaseline = 'middle';
+          rctx.fillText(d.role, mx(d.x), mz(d.z));
+        });
+        frame.recs.forEach(r => {
+          const isBestNow = r.id === state.lastBestRecId || r.isBest;
+          if (s === 4 && isBestNow) {
+            rctx.strokeStyle = '#22c55e'; rctx.lineWidth = 3.5;
+            rctx.beginPath(); rctx.arc(mx(r.x), mz(r.z), 16, 0, Math.PI * 2); rctx.stroke();
+            const win = (state.play.timing && state.play.timing[r.id]) || [1.4, 2.2];
+            rctx.fillStyle = '#bbf7d0'; rctx.font = 'bold 11px sans-serif';
+            rctx.fillText(`BEST: ${win[0].toFixed(1)}–${win[1].toFixed(1)}s`, mx(r.x), mz(r.z) - 22);
+          }
+          rctx.fillStyle = '#fff'; rctx.strokeStyle = isBestNow && s === 4 ? '#22c55e' : '#0284c7'; rctx.lineWidth = 2.2;
+          rctx.beginPath(); rctx.arc(mx(r.x), mz(r.z), 9.5, 0, Math.PI * 2); rctx.fill(); rctx.stroke();
+          rctx.fillStyle = '#0f172a'; rctx.font = 'bold 9px sans-serif'; rctx.textAlign = 'center'; rctx.textBaseline = 'middle';
+          rctx.fillText(r.label, mx(r.x), mz(r.z));
+        });
+      }
+
+      function advanceToNextPlay() {
+        document.getElementById('modal-result').classList.remove('open');
+        document.getElementById('modal-replay').classList.remove('open');
+        if (state.appMode === 'COMPETITIVE') {
+          state.compIndex++;
+          if (state.compIndex >= state.compTotal) {
+            document.getElementById('comp-final-pts').textContent = String(state.compPts);
+            document.getElementById('comp-summary-text').innerHTML = `<strong>5-Play Series Complete!</strong> Average: <strong>${(state.compPts / state.compTotal).toFixed(1)} pts/play</strong>. Check the Menu drawer for Best/Worst coverage tendencies.`;
+            document.getElementById('modal-comp-end').classList.add('open');
+            return;
+          }
+          startNewRep(true);
+        } else if (state.appMode === 'FREEPLAY') {
+          startNewRep(false);
+        } else {
+          startNewRep(state.appMode === 'LEARNING');
+        }
+      }
+
+      document.getElementById('btn-watch-replay').addEventListener('click', () => {
+        document.getElementById('modal-result').classList.remove('open');
+        state.tapeStep = 0;
+        document.getElementById('tt-header-play').textContent = `${state.play.formation} — ${state.play.name}`;
+        document.getElementById('modal-replay').classList.add('open');
+        renderTeachTape();
+      });
+      document.getElementById('tt-prev').addEventListener('click', () => {
+        if (state.tapeStep > 0) { state.tapeStep--; renderTeachTape(); }
+      });
+      document.getElementById('tt-next').addEventListener('click', () => {
+        if (state.tapeStep < 4) { state.tapeStep++; renderTeachTape(); }
+        else {
+          document.getElementById('modal-replay').classList.remove('open');
+          document.getElementById('modal-result').classList.add('open');
+        }
+      });
+      document.getElementById('btn-close-replay').addEventListener('click', () => {
+        document.getElementById('modal-replay').classList.remove('open');
+        document.getElementById('modal-result').classList.add('open');
+      });
+      document.getElementById('tt-next-play').addEventListener('click', advanceToNextPlay);
+      document.getElementById('tt-run-back').addEventListener('click', () => {
+        document.getElementById('modal-replay').classList.remove('open');
+        const ctx0 = state.lastPlayCtx;
+        if (ctx0) {
+          state.down = ctx0.down; state.distance = ctx0.distance; state.yardLine = ctx0.yardLine; state.hashSpot = ctx0.hashSpot;
+          buildPlayEntities(ctx0.play, ctx0.scheme, false);
+        }
+        state.mode = 'PRE_SNAP';
+        btnSnap.style.display = 'block';
+        document.getElementById('bottom-hint').textContent = 'Run It Back! Same play & coverage loaded. Tap SNAP BALL.';
+      });
+
+      /* ============================================================
+         17. MODE LAUNCHERS & MENU WIRING
+         ============================================================ */
+      function startNewRep(showCard, customPlay) {
+        buildPlayEntities(customPlay || null, null, false);
+        if (state.appMode === 'DRAWING') {
+          state.drawnRoutes = {}; state.drawHistory = [];
+          document.getElementById('draw-badge-dd').textContent = `${state.down}&${state.distance} • ${state.yardLine>=50?'Opp '+(100-state.yardLine):'Own '+state.yardLine}`;
+          document.getElementById('draw-badge-hash').textContent = state.hashSpot.label;
+          document.getElementById('draw-badge-def').textContent = `${state.scheme.front} • 11 Def`;
+          document.getElementById('modal-draw').classList.add('open');
+          renderDrawCanvas();
+          return;
+        }
+        if (showCard) {
+          renderCombinedCard();
+          const split = document.getElementById('learn-split-wrap');
+          const quizPanel = document.getElementById('quiz-side-panel');
+          if (state.appMode === 'LEARNING') {
+            split.classList.add('quiz-active');
+            quizPanel.style.display = 'block';
+            state.quizStep = 0; state.quizQuestions = buildLearningQuiz();
+            renderQuizStep();
+          } else {
+            split.classList.remove('quiz-active');
+            quizPanel.style.display = 'none';
+          }
+          document.getElementById('modal-presnap').classList.add('open');
+        } else {
+          state.mode = 'PRE_SNAP';
+          btnSnap.style.display = 'block';
+        }
+      }
+
+      function returnToStart() {
+        document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open'));
+        document.getElementById('menu-drawer').classList.remove('open');
+        btnSnap.style.display = 'none'; btnThrowL.style.display = 'none'; btnThrowR.style.display = 'none';
+        pressureVig.className = '';
+        state.mode = 'IDLE';
+        document.getElementById('start-screen').style.display = 'flex';
+      }
+
+      document.querySelectorAll('[data-launch]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.appMode = btn.getAttribute('data-launch');
+          document.getElementById('start-screen').style.display = 'none';
+          if (state.appMode === 'COMPETITIVE') {
+            state.compIndex = 0; state.compPts = 0; state.down = 1; state.distance = 10; state.yardLine = 32;
+            startNewRep(true);
+          } else if (state.appMode === 'FREEPLAY') {
+            startNewRep(false);
+          } else if (state.appMode === 'DRAWING') {
+            startNewRep(false);
+          } else {
+            startNewRep(true);
+          }
+        });
+      });
+
+      document.getElementById('btn-load-selected-play').addEventListener('click', () => {
+        const idx = parseInt(playPicker.value, 10) || 0;
+        document.getElementById('menu-drawer').classList.remove('open');
+        startNewRep(false, PLAYBOOK[idx]);
+      });
+      document.getElementById('btn-instant-reset').addEventListener('click', () => {
+        document.getElementById('menu-drawer').classList.remove('open');
+        if (state.lastPlayCtx) buildPlayEntities(state.lastPlayCtx.play, state.lastPlayCtx.scheme, false);
+        state.mode = 'PRE_SNAP';
+        btnSnap.style.display = 'block';
+      });
+
+      document.getElementById('btn-ready-snap').addEventListener('click', () => {
+        document.getElementById('modal-presnap').classList.remove('open');
+        state.mode = 'PRE_SNAP';
+        btnSnap.style.display = 'block';
+        document.getElementById('bottom-hint').textContent = 'Drag or Arrow Keys to scan sidelines • Tap SNAP BALL right below center.';
+      });
+
+      document.getElementById('btn-next-play').addEventListener('click', advanceToNextPlay);
+      document.getElementById('btn-res-home').addEventListener('click', returnToStart);
+      document.getElementById('btn-comp-home').addEventListener('click', returnToStart);
+      document.getElementById('btn-comp-again').addEventListener('click', () => {
+        document.getElementById('modal-comp-end').classList.remove('open');
+        state.compIndex = 0; state.compPts = 0; state.down = 1; state.distance = 10; state.yardLine = 32;
+        startNewRep(true);
+      });
+
+      document.getElementById('btn-menu-toggle').addEventListener('click', () => document.getElementById('menu-drawer').classList.add('open'));
+      document.getElementById('btn-menu-close').addEventListener('click', () => document.getElementById('menu-drawer').classList.remove('open'));
+      document.getElementById('btn-return-start').addEventListener('click', returnToStart);
+      document.getElementById('btn-view-card').addEventListener('click', () => {
+        document.getElementById('menu-drawer').classList.remove('open');
+        renderCombinedCard();
+        document.getElementById('modal-presnap').classList.add('open');
+      });
+      document.getElementById('toggle-progression').addEventListener('change', e => {
+        state.showProgression = e.target.checked;
+        if (document.getElementById('modal-presnap').classList.contains('open')) renderCombinedCard();
+      });
+      document.getElementById('sens-slider').addEventListener('input', e => {
+        state.panSens = parseFloat(e.target.value) || 1.0;
+      });
+
+      buildPlayEntities(PLAYBOOK[0], { name: 'Cover 2', front: '4-2', blitz: false, rushers: 4, disguise: null }, false);
+      requestAnimationFrame(gameLoop);
+    })();
+  </script>
+</body>
+</html>
